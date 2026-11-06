@@ -62,13 +62,13 @@ function check(root: string, mode: string, fails: boolean): string {
   return output;
 }
 
-test("G1 rejects a major changeset", async () => {
+await test("G1 rejects a major changeset", async () => {
   await fixture("0.2.0", "major", (root) => {
     check(root, "changesets", true);
   });
 });
 
-test("G2 rejects existing 1.0.0 and later versions, including prereleases", async () => {
+await test("G2 rejects existing 1.0.0 and later versions, including prereleases", async () => {
   for (const version of ["1.0.0", "2.3.0", "1.0.0-beta.1"]) {
     await fixture(version, undefined, (root) => {
       check(root, "versions", true);
@@ -76,20 +76,20 @@ test("G2 rejects existing 1.0.0 and later versions, including prereleases", asyn
   }
 });
 
-test("G2 rejects the real Changesets projection from 0.x to 1.0.0", async () => {
+await test("G2 rejects the real Changesets projection from 0.x to 1.0.0", async () => {
   await fixture("0.2.0", "major", (root) => {
     assert.match(check(root, "versions", true), /1\.0\.0/);
   });
 });
 
-test("a 0.x manifest and minor changeset pass both gates", async () => {
+await test("a 0.x manifest and minor changeset pass both gates", async () => {
   await fixture("0.2.0", "minor", (root) => {
     check(root, "changesets", false);
     check(root, "versions", false);
   });
 });
 
-test("G1 checks nested changesets and quoted bumps", async () => {
+await test("G1 checks nested changesets and quoted bumps", async () => {
   await fixture("0.2.0", undefined, async (root) => {
     await mkdir(join(root, ".changeset/nested"));
     await writeFile(
@@ -100,7 +100,7 @@ test("G1 checks nested changesets and quoted bumps", async () => {
   });
 });
 
-test("G1 accepts empty changesets and does not mistake prose for a bump", async () => {
+await test("G1 accepts empty changesets and does not mistake prose for a bump", async () => {
   await fixture("0.2.0", "minor", async (root) => {
     await writeFile(
       join(root, ".changeset/empty.md"),
@@ -110,13 +110,13 @@ test("G1 accepts empty changesets and does not mistake prose for a bump", async 
   });
 });
 
-test("G1 fails closed on malformed frontmatter", async () => {
+await test("G1 fails closed on malformed frontmatter", async () => {
   await fixture("0.2.0", "unknown", (root) => {
     check(root, "changesets", true);
   });
 });
 
-test("G2 checks publishable manifests outside workspace globs", async () => {
+await test("G2 checks publishable manifests outside workspace globs", async () => {
   await fixture("0.2.0", undefined, async (root) => {
     await mkdir(join(root, "tools"));
     await writeFile(
@@ -127,7 +127,7 @@ test("G2 checks publishable manifests outside workspace globs", async () => {
   });
 });
 
-test("G2 exempts only manifests explicitly marked private", async () => {
+await test("G2 exempts only manifests explicitly marked private", async () => {
   await fixture("0.2.0", undefined, async (root) => {
     await mkdir(join(root, "tools"));
     await writeFile(
@@ -143,7 +143,7 @@ test("G2 exempts only manifests explicitly marked private", async () => {
   });
 });
 
-test("G2 fails closed for invalid versions and planner errors", async () => {
+await test("G2 fails closed for invalid versions and planner errors", async () => {
   await fixture("invalid", undefined, (root) => {
     check(root, "versions", true);
   });
@@ -152,7 +152,7 @@ test("G2 fails closed for invalid versions and planner errors", async () => {
   });
 });
 
-test("the version command produces a 0.x version and changelog", async () => {
+await test("the version command produces a 0.x version and changelog", async () => {
   await fixture("0.2.0", "minor", async (root) => {
     check(root, "changesets", false);
     check(root, "versions", false);
@@ -165,12 +165,16 @@ test("the version command produces a 0.x version and changelog", async () => {
       { cwd: root, encoding: "utf8" },
     );
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(
-      JSON.parse(
-        await readFile(join(root, "packages/example/package.json"), "utf8"),
-      ).version,
-      "0.3.0",
+    // Parsed metadata is untrusted until its structure has been checked.
+    const manifest: unknown = JSON.parse(
+      await readFile(join(root, "packages/example/package.json"), "utf8"),
     );
+    assert.ok(
+      typeof manifest === "object" &&
+        manifest !== null &&
+        "version" in manifest,
+    );
+    assert.equal(manifest.version, "0.3.0");
     assert.match(
       await readFile(join(root, "packages/example/CHANGELOG.md"), "utf8"),
       /0\.3\.0/,

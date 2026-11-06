@@ -25,6 +25,15 @@ jobs:
       - name: G2 - Keep current and projected versions in the 0.x series
         if: ${{ !cancelled() }}
         run: pnpm check:versions
+      - name: Build workspace
+        if: ${{ !cancelled() }}
+        run: pnpm build
+      - name: Check tooling
+        if: ${{ !cancelled() }}
+        run: pnpm check:syncpack && pnpm check:knip
+      - name: Check API reports
+        if: ${{ !cancelled() }}
+        run: pnpm check:api-report
       - name: Check scaffold
         if: ${{ !cancelled() }}
         run: pnpm check:packages && pnpm check:types && pnpm check:lint

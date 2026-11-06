@@ -5,3 +5,7 @@ node_modules/
 scratch/
 *.local.*
 .DS_Store
+
+# Package build output and API Extractor intermediates are reproducible.
+packages/*/dist/
+packages/*/temp/
