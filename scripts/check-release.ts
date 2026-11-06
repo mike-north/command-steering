@@ -90,7 +90,11 @@ function assertZeroVersion(version: unknown, source: string): void {
   }
 }
 
-/** G2 inspects every publishable manifest and the actual Changesets release plan. */
+/**
+ * G2 reserves the version boundary for every package, including the private root.
+ * Privacy controls publication eligibility; it never exempts a package from the
+ * owner's stability policy. The Changesets plan independently guards next versions.
+ */
 async function checkVersions(root: string): Promise<void> {
   for await (const path of files(root)) {
     if (!path.endsWith("/package.json")) {
@@ -100,9 +104,7 @@ async function checkVersions(root: string): Promise<void> {
     if (!isRecord(manifest)) {
       throw new Error(`Invalid package manifest: ${path}`);
     }
-    if (manifest.private !== true) {
-      assertZeroVersion(manifest.version, path);
-    }
+    assertZeroVersion(manifest.version, path);
   }
 
   // Use the installed CLI so dependency propagation, fixed groups, and prerelease

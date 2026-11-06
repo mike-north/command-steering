@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 /** Every failure must explain the owner's authority and the absence of a bypass. */
@@ -127,20 +127,62 @@ await test("G2 checks publishable manifests outside workspace globs", async () =
   });
 });
 
-await test("G2 exempts only manifests explicitly marked private", async () => {
-  await fixture("0.2.0", undefined, async (root) => {
-    await mkdir(join(root, "tools"));
-    await writeFile(
-      join(root, "tools/package.json"),
-      '{"private":true,"version":"5.0.0"}',
-    );
-    check(root, "versions", false);
-    await writeFile(
-      join(root, "tools/package.json"),
-      '{"private":"true","version":"5.0.0"}',
-    );
-    check(root, "versions", true);
-  });
+/** Publication eligibility never grants an exception to the owner's version boundary. */
+const manifestLocations: readonly string[] = [
+  "package.json",
+  "packages/example/package.json",
+  "tools/package.json",
+];
+const privacyStates: readonly boolean[] = [true, false];
+
+for (const location of manifestLocations) {
+  for (const privatePackage of privacyStates) {
+    await test(`G2 rejects non-0.x or invalid versions at ${location}, private=${String(privatePackage)}`, async () => {
+      for (const version of [
+        "1.0.0",
+        "5.0.0",
+        "1.0.0-beta.1",
+        "invalid",
+        undefined,
+      ]) {
+        await fixture("0.2.0", undefined, async (root) => {
+          const path = join(root, location);
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(
+            path,
+            JSON.stringify({
+              name: location === "package.json" ? "fixture" : "example",
+              version,
+              private: privatePackage,
+            }),
+          );
+          const output = check(root, "versions", true);
+          assert.ok(output.includes(path), output);
+        });
+      }
+    });
+  }
+}
+
+await test("G2 accepts valid 0.x private and publishable manifests, including the root", async () => {
+  for (const location of manifestLocations) {
+    for (const privatePackage of privacyStates) {
+      await fixture("0.2.0", "minor", async (root) => {
+        const path = join(root, location);
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(
+          path,
+          JSON.stringify({
+            name: location === "package.json" ? "fixture" : "example",
+            version: "0.2.0",
+            private: privatePackage,
+          }),
+        );
+        check(root, "changesets", false);
+        check(root, "versions", false);
+      });
+    }
+  }
 });
 
 await test("G2 fails closed for invalid versions and planner errors", async () => {
