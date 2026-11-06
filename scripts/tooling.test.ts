@@ -14,17 +14,36 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Extractor, ExtractorConfig } from "@microsoft/api-extractor";
 import { ESLint } from "eslint";
+import type { Linter } from "eslint";
+
+/** Tool-owned JSON and ESLint's untyped config result need runtime shape checks. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Assert the semantic policy without trusting ESLint's untyped config return. */
+function assertStrictConfig(config: unknown): void {
+  assert.ok(isRecord(config) && isRecord(config.rules));
+  const explicitAny: unknown =
+    config.rules["@typescript-eslint/no-explicit-any"];
+  assert.ok(Array.isArray(explicitAny));
+  assert.equal(explicitAny[0], 2);
+  assert.ok(isRecord(config.languageOptions));
+  assert.ok(isRecord(config.languageOptions.parserOptions));
+  assert.equal(config.languageOptions.parserOptions.projectService, true);
+}
 
 /** Use a configured source path so the real project service supplies type information. */
-async function diagnostics(source) {
+async function diagnostics(source: string): Promise<Linter.LintMessage[]> {
   const eslint = new ESLint();
   const [result] = await eslint.lintText(source, {
     filePath: "scripts/check-release.ts",
   });
+  assert.ok(result, "ESLint must return a result for the supplied source");
   return result.messages;
 }
 
-test("explicit any and unsafe use of untyped JSON fail lint", async () => {
+await test("explicit any and unsafe use of untyped JSON fail lint", async () => {
   const messages = await diagnostics(
     'const value: any = JSON.parse("{}");\nconsole.log(value.field);\n',
   );
@@ -42,7 +61,7 @@ test("explicit any and unsafe use of untyped JSON fail lint", async () => {
   }
 });
 
-test("unsafe calls, arguments, returns, and narrowing assertions fail lint", async () => {
+await test("unsafe calls, arguments, returns, and narrowing assertions fail lint", async () => {
   const messages = await diagnostics(`
 const value: unknown = JSON.parse("{}");
 console.log(value as { name: string });
@@ -68,18 +87,17 @@ console.log(read());
   }
 });
 
-test("future workspace TypeScript extensions receive strict rules", async () => {
+await test("future workspace TypeScript extensions receive strict rules", async () => {
   const eslint = new ESLint();
   for (const extension of ["ts", "tsx", "mts", "cts"]) {
-    const config = await eslint.calculateConfigForFile(
+    const config: unknown = await eslint.calculateConfigForFile(
       `packages/example/src/index.${extension}`,
     );
-    assert.equal(config.rules["@typescript-eslint/no-explicit-any"][0], 2);
-    assert.equal(config.languageOptions.parserOptions.projectService, true);
+    assertStrictConfig(config);
   }
 });
 
-test("disable directives need their own descriptions and must be used", async () => {
+await test("disable directives need their own descriptions and must be used", async () => {
   const messages = await diagnostics(
     "// eslint-disable-next-line @typescript-eslint/no-explicit-any\nconst value: any = 1;\nconsole.log(value);\n",
   );
@@ -99,12 +117,12 @@ test("disable directives need their own descriptions and must be used", async ()
         message.severity === 2 &&
         (message.ruleId ===
           "@eslint-community/eslint-comments/no-unused-disable" ||
-          /Unused eslint-disable directive/.test(message.message)),
+          message.message.includes("Unused eslint-disable directive")),
     ),
   );
 });
 
-test("unknown narrowed before use passes without suppression", async () => {
+await test("unknown narrowed before use passes without suppression", async () => {
   assert.deepEqual(
     await diagnostics(
       'const value: unknown = JSON.parse("1");\nif (typeof value === "number") { console.log(value + 1); }\n',
@@ -114,7 +132,7 @@ test("unknown narrowed before use passes without suppression", async () => {
 });
 
 /** Temporary workspaces exercise the same compiler and CLIs that CI invokes. */
-async function fixture(run) {
+async function fixture(run: (root: string) => Promise<void>): Promise<void> {
   await mkdir(".tmp", { recursive: true });
   const root = await mkdtemp(resolve(".tmp/tooling-"));
   try {
@@ -124,7 +142,7 @@ async function fixture(run) {
   }
 }
 
-test("implicit any fails type checking", async () => {
+await test("implicit any fails type checking", async () => {
   await fixture(async (root) => {
     await writeFile(
       join(root, "tsconfig.json"),
@@ -147,7 +165,7 @@ test("implicit any fails type checking", async () => {
   });
 });
 
-test("syncpack catches workspace version drift without changing range style", async () => {
+await test("syncpack catches workspace version drift without changing range style", async () => {
   await fixture(async (root) => {
     await mkdir(join(root, "packages/example"), { recursive: true });
     await copyFile(".syncpackrc.json", join(root, ".syncpackrc.json"));
@@ -178,7 +196,7 @@ test("syncpack catches workspace version drift without changing range style", as
   });
 });
 
-test("the extractor base detects API drift and produces documenter input", async () => {
+await test("the extractor base detects API drift and produces documenter input", async () => {
   await fixture(async (root) => {
     await mkdir(join(root, "dist"));
     await mkdir(join(root, "api-report"));
@@ -204,7 +222,7 @@ test("the extractor base detects API drift and produces documenter input", async
       "/** The public greeting. @public */\nexport declare function greet(): string;\n",
     );
     const config = ExtractorConfig.loadFileAndPrepare(configPath);
-    const invoke = (localBuild) =>
+    const invoke = (localBuild: boolean) =>
       Extractor.invoke(config, {
         localBuild,
         messageCallback: (message) => {
@@ -243,4 +261,31 @@ test("the extractor base detects API drift and produces documenter input", async
       "a changed signature must fail without updating the report",
     );
   });
+});
+
+await test("ESLint loads the strict TypeScript configuration directly", async () => {
+  const eslint = new ESLint({
+    overrideConfigFile: resolve("eslint.config.ts"),
+  });
+  const config: unknown = await eslint.calculateConfigForFile(
+    "scripts/check-release.ts",
+  );
+  assertStrictConfig(config);
+});
+
+await test("the tooling test entrypoint is TypeScript and runs through the package script", async () => {
+  const source = await readFile("scripts/tooling.test.ts", "utf8");
+  assert.match(
+    source,
+    /ESLint loads the strict TypeScript configuration directly/,
+  );
+  const manifest: unknown = JSON.parse(await readFile("package.json", "utf8"));
+  assert.ok(isRecord(manifest) && isRecord(manifest.scripts));
+  assert.equal(
+    manifest.scripts["test:tooling"],
+    "node --test scripts/tooling.test.ts",
+  );
+  for (const legacy of ["eslint.config.js", "scripts/tooling.test.mjs"]) {
+    await assert.rejects(readFile(legacy), { code: "ENOENT" });
+  }
 });

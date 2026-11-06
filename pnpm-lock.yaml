@@ -29,6 +29,9 @@ importers:
       eslint-config-prettier:
         specifier: 10.1.8
         version: 10.1.8(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))
+      jiti:
+        specifier: 2.7.0
+        version: 2.7.0
       knip:
         specifier: 6.44.1
         version: 6.44.1

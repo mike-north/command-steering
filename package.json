@@ -22,11 +22,11 @@
     "build": "pnpm -r --if-present build",
     "build:docs": "pnpm -r --if-present build:docs",
     "check:lint-ts": "eslint . --max-warnings 0",
-    "check:format": "prettier --check package.json tsconfig.json pnpm-workspace.yaml .changeset .github scripts eslint.config.js .syncpackrc.json knip.json api-extractor-base.json README.md CLAUDE.md",
+    "check:format": "prettier --check package.json tsconfig.json pnpm-workspace.yaml .changeset .github scripts eslint.config.ts .syncpackrc.json knip.json api-extractor-base.json README.md CLAUDE.md",
     "check:knip": "knip",
     "check:syncpack": "syncpack lint",
     "check:api-report": "pnpm -r --if-present check:api-report",
-    "test:tooling": "node --test scripts/tooling.test.mjs"
+    "test:tooling": "node --test scripts/tooling.test.ts"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
@@ -36,6 +36,7 @@
     "@types/node": "24.19.2",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.1.8",
+    "jiti": "2.7.0",
     "knip": "6.44.1",
     "prettier": "3.9.10",
     "syncpack": "15.3.3",
