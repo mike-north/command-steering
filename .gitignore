@@ -1,4 +1,7 @@
 node_modules/
+.pnpm-store/
+.cache/
+.tmp/
 scratch/
 *.local.*
 .DS_Store
