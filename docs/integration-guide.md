@@ -2,19 +2,19 @@
 
 Command-steering helps your coding agent recover from risky or wasteful shell choices at the moment it tries to run them. It can advise, request a canonical command, or stop an attempt with a useful next step. You keep control of host permissions. Steering is a cooperative guardrail, not a sandbox.
 
-> **Product status:** This is the intended complete customer journey for a new project, not a claim that installation or runtime behavior has shipped. Blocks marked **Open design** identify missing product interfaces. **Unverified host behavior** means researched behavior without our own live surface test. Substitute published values only when a release supplies them; placeholders below are not runnable installation instructions.
+This guide describes your complete journey with command-steering. Items marked [open: R…] or [unverified: H…] are collected in [Not yet settled](#not-yet-settled), with the evidence or decision needed to close each one.
 
 ## Decide whether it fits
 
 You might encounter command-steering when an agent repeatedly reaches for raw API calls instead of an approved tool, when a team shares shell conventions, or through a toolsmith tool that offers steering rules. Start with the [product principles](product-principles.md). Look for a demonstration in which harmless advice reaches the agent, a declined command does not run, and the agent successfully resubmits the suggested alternative.
 
-What should convince you is that recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, failure behavior, and uninstall path. More blocks alone are not evidence of value.
+You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, failure behavior, and uninstall path. More blocks alone are not evidence of value.
 
 ## Prepare your environment
 
 You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with cold Node fallback. No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
 
-> **Open design — runtime and release contract:** Supported Node versions, operating systems, required system utilities, runtime-path configuration, launcher location, socket location, daemon startup/ownership, and package distribution identifiers are not yet defined. Unix-socket support on each execution environment must be established before claiming all-platform support. A desktop-managed execution environment may differ from your terminal.
+[open: R1]
 
 Choose one installation route per surface. Do not register both bundled and manual hooks for the same engine invocation.
 
@@ -22,7 +22,7 @@ Choose one installation route per surface. Do not register both bundled and manu
 
 ### Claude Code CLI
 
-The documented marketplace route is:
+Install through a marketplace:
 
 1. Obtain the release's marketplace source and registered marketplace name.
 2. In Claude Code, add that source and install the plugin using the command shapes below.
@@ -34,7 +34,7 @@ The documented marketplace route is:
 /plugin install command-steering@<registered-marketplace-name>
 ```
 
-These are [documented Claude plugin commands](https://code.claude.com/docs/en/discover-plugins); this project's marketplace values remain **Open design**. No extra hook configuration should be needed for a correctly bundled release.
+Use these [Claude plugin commands](https://code.claude.com/docs/en/discover-plugins) with your release’s marketplace values; bundled hooks need no extra manual registration. [open: R2]
 
 For a manual integration, merge the following template into `~/.claude/settings.json` for user scope or `.claude/settings.json` for project scope. Replace the command with the release's absolute, shell-quoted launcher invocation, including any required adapter arguments. Preserve existing hooks:
 
@@ -55,7 +55,7 @@ For a manual integration, merge the following template into `~/.claude/settings.
 
 The five-second timeout is an example host ceiling, not the internal steering budget. The launcher must finish sooner, including failure handling. Claude documents `allow`, `deny`, `ask`, `defer`, `updatedInput`, and `additionalContext`, with a configurable default timeout of 600 seconds. Nudges use `additionalContext`; `permissionDecisionReason` on allow does not teach the model. `PermissionRequest` separately supports allow/deny. See the [hook reference](https://code.claude.com/docs/en/hooks).
 
-> **Unverified host behavior:** This configuration shape is documented; plugin installation, timeout behavior, and visible delivery have not been tested by us in a live Claude CLI session.
+[unverified: H1]
 
 ### Claude Desktop and Cowork
 
@@ -63,7 +63,7 @@ The five-second timeout is an example host ceiling, not the internal steering bu
 2. If that surface offers the release's source, install and enable command-steering there.
 3. Start a new session and perform the first-run check below inside that surface.
 
-> **Unverified host behavior:** Exact Desktop and Cowork plugin controls, local hook support, settings locations, and access to the Node/socket environment need separate verification. Do not copy CLI settings into guessed Desktop paths or assume a plugin visible in one surface intercepts commands in another. If hook installation is unavailable, coverage on that surface is unavailable; use a verified surface until the release documents a supported route.
+[unverified: H2]
 
 ### Codex CLI
 
@@ -72,7 +72,7 @@ The five-second timeout is an example host ceiling, not the internal steering bu
 3. Review and trust the hook through the host's supported review flow.
 4. Start a new session in the intended project and perform the first-run check.
 
-> **Open design:** Package discovery/install commands and the minimum supported Codex version are not published. Do not infer that a Claude marketplace install installs the Codex plugin.
+[open: R2]
 
 For manual wiring, merge this template into `~/.codex/hooks.json` or a trusted project's `.codex/hooks.json`, replacing the command as for Claude:
 
@@ -91,29 +91,29 @@ For manual wiring, merge this template into `~/.codex/hooks.json` or a trusted p
 }
 ```
 
-> **Unverified host behavior — researched November 2026, unverified by us:** The [Codex hook reference](https://learn.chatgpt.com/docs/hooks) documents these locations, hooks enabled by default, concurrent matching hooks, and fail-open errors/timeouts. It documents nonblocking `additionalContext`, deny responses, and allow plus `updatedInput`. PreToolUse `ask` is unsupported and can fail open; PermissionRequest only runs when approval is already needed. Trust review is required for non-managed hooks. None establishes live command-steering coverage.
+The [Codex hook reference](https://developers.openai.com/codex/hooks) describes hooks enabled by default, concurrent matching hooks, and fail-open errors/timeouts. Nudges use `additionalContext`; blocks use deny; direct rewriting uses allow plus `updatedInput`. PreToolUse `ask` is unsupported and can fail open; PermissionRequest only runs when approval is already needed. You review and trust non-managed hooks. [unverified: H3]
 
 ### Codex desktop
 
-Install through the desktop's available plugin route once the release identifies it. Open **Settings > Hooks** or **Review hooks**, review the installed hook, and trust it. Start a fresh thread and perform the first-run check. These controls are [documented by Codex](https://learn.chatgpt.com/docs/hooks).
+Install and enable command-steering through the desktop’s plugin route. Open **Settings > Hooks** or **Review hooks**, review the installed hook, and trust it. Start a fresh thread and perform the first-run check. These controls are [documented by Codex](https://developers.openai.com/codex/hooks).
 
-> **Unverified host behavior:** Plugin discovery, configuration sharing with CLI, execution location, restart requirements, and nudge delivery need desktop tests. A trusted CLI configuration is not a desktop receipt. Whether one package serves both hosts remains open; Codex documents compatibility root variables, but that does not prove package equivalence. See [plugin packaging](https://developers.openai.com/plugins/build/plugins).
+[unverified: H4] [open: R2]
 
 ### IDE extensions
 
-For each Claude Code or Codex extension, identify the actual agent execution environment, enable the release there through its documented plugin/configuration route, start a new extension session, and run the first-run check there.
+In your Claude Code or Codex extension, identify the agent execution environment, enable command-steering there through its plugin/configuration route, start a new extension session, and run the first-run check there. Record the extension name/version and local versus remote execution; a terminal check covers only its own session.
 
-> **Unverified host behavior:** Exact IDE setup, CLI configuration inheritance, tool aliases, remote workspace behavior, and shell-hook coverage are not established. Record extension name/version and local versus remote execution. There is no verified universal IDE snippet; a successful terminal test covers only that terminal session.
+[unverified: H5]
 
 ## Confirm steering is live
 
-The release must include an installation-check nudge matching this harmless command, without network access or credentials:
+Activate the installation-check rule and ask your agent to run this harmless command, which needs no network access or credentials:
 
 ```sh
 printf '%s\n' command-steering-check
 ```
 
-Ask the agent to run it and report the steering context it receives. The intended transcript is:
+Ask your agent to report the steering context it receives. You see:
 
 ```text
 Agent → shell: printf '%s\n' command-steering-check
@@ -124,21 +124,21 @@ Shell → agent: command-steering-check
 
 Both the normal output and the model-visible advice matter. Successful command execution alone could mean the hook was absent or failed open. Record host/version, surface, engine version, active rule, and the observed advice. Repeat on every surface you use.
 
-> **Open design:** The release must supply this check rule and explain its activation. Its rule-file serialization and diagnostic interface remain undefined. This transcript is the acceptance target, not an observed run.
+[open: R3]
 
 If the advice is absent, check hook enablement/trust, rule activation, launcher path, and runtime availability in the host environment. Inspect diagnostics without placing them on hook stdout. Do not interpret a missing log entry alone as proof of failure: logging is best-effort.
 
 ## Work with the agent each day
 
-The following transcripts define the intended message shape. Repository names and paths are examples. Native permissions still apply to every command that steering lets proceed.
+You and your agent receive the following messages. Repository names and paths are examples. Native permissions still apply to every command that steering lets proceed.
 
 ### Receive a nudge
 
 ```text
-Agent → shell: curl https://api.github.com/repos/acme/widgets
+Agent → shell: curl https://api.github.com/repos/octocat/Hello-World
 Steering → agent: command-steering [gh-curl] nudge:
 This is a GitHub API request. Prefer gh api for its authentication support.
-For a later equivalent request: gh api repos/acme/widgets
+For a later equivalent request: gh api repos/octocat/Hello-World
 The current command may proceed.
 ```
 
@@ -168,18 +168,22 @@ a specific reason using this complete form:
 gh api repos/acme/widgets/actions/permissions
 ```
 
-The agent checks available alternatives before using that retry. It submits the comment and command together as one shell-tool input. A reason must explain the actual gap, rather than merely copying an irrelevant example.
+Your agent checks available alternatives before using that retry. It submits the comment and command together as one shell-tool input. A reason must explain the actual gap, rather than merely copying an irrelevant example.
 
-The chosen convention is a leading, standalone shell comment:
+Your agent uses a leading, standalone shell comment:
 
 ```sh
 # command-steering:justify gh-api-intent -- No available tool exposes this repository Actions permission setting.
 gh api repos/acme/widgets/actions/permissions
 ```
 
+A leading full-line comment stays unambiguous in multi-line input and survives pasting without merging into a preceding command. It lets the parser bind the marker to the next command site, whereas a trailing comment can attach to the wrong statement after editing.
+
+Exact line grammar: `^# command-steering:justify (?<rule>[a-z][a-z0-9-]*) -- (?<reason>\S(?:[^\r\n]*\S)?)$`.
+
 Only actual full-line comments before executable content count. The marker names one rule; its nonempty, single-line reason applies to the submitted input, not the session or later commands. Multiple eligible rules require separate leading comment lines. Strings and heredoc bodies cannot supply markers. Hard denies remain effective. This is a fresh convention; existing dotfiles markers are not its contract.
 
-> **Open design:** Reason-quality validation, whether an earlier blocked attempt is required, and whether compound inputs need narrower site-specific justification binding require specification and tests. The syntax does not claim to authenticate intent.
+[open: R4]
 
 ### Rewrite a blocked approach
 
@@ -194,7 +198,7 @@ for n in 1 2 3; do gh api repos/acme/widgets/issues/$n; done
 Alternatively, propose a narrow tool with toolsmith.
 ```
 
-The agent replaces the reason placeholder or constructs and checks the batched query; steering does not fabricate a supposedly equivalent query. Matcher depth and any model-backed classification remain open design choices.
+Your agent replaces the reason placeholder or constructs and checks the batched query; steering does not fabricate a supposedly equivalent query. [open: R5]
 
 ### Respect a hard deny
 
@@ -212,11 +216,11 @@ The exit is a human decision, not a bypass token. Deny avoids leaving an unatten
 
 Add a rule by naming the behavior, choosing its command/path matcher independently of its action, writing the advice and exits, and supplying match/non-match outcomes. For example, start a project-specific raw-API rule as a nudge, then move it to justified blocking only after observing useful alternatives. Test executable command sites against quoted prose and heredoc data before enabling it.
 
-> **Open design:** Rule serialization, editor/validation commands, file locations, user/project/local precedence, conflict resolution, disabling inherited rules, and reload behavior are unresolved. No invented YAML keys or override order are installation requirements. Choose project scope for shared intent and user scope for personal conventions once those semantics are defined; installation scope and rule scope are distinct.
+Use project scope for shared intent and user scope for personal conventions; installation scope and rule scope are distinct. [open: R6]
 
-Review steering events by rule and outcome, including original/canonical/proposed command, host/surface/session, cwd and unknown facts, and justification. These records describe decisions, not proof of execution. Writes must be best-effort and independent of verdicts.
+Review steering events by rule and outcome, including original/canonical/proposed command, host/surface/session, cwd and unknown facts, and justification. These records describe decisions, not proof of execution. Logging is best-effort and independent of verdicts.
 
-> **Open design:** Log location, versioned format, viewing command, retention, and command-secret handling remain unspecified. Do not assume older dotfiles log paths are used.
+[open: R7]
 
 When one exception repeats, give toolsmith the narrow task and relevant justification examples. Review the proposed tool and its permitted invocation through your normal approval process. Toolsmith registers a rule instance in steering's schema; steering must distinguish full coverage from partial help. Frequent redirects after registration suggest a discovery problem: improve how the agent finds the tool rather than celebrating more blocks.
 
@@ -226,7 +230,7 @@ Upgrade through the host's installation route, read compatibility changes, prese
 
 To uninstall, disable/remove the plugin in every host and scope where installed. Remove only manual hook entries you added. Stop the daemon through the release's documented lifecycle control, then choose whether to retain rules and logs. Start fresh sessions and verify the installation-check command runs without steering advice and the hook registration is absent.
 
-> **Open design:** Exact upgrade commands, daemon stop command, state cleanup paths, migration/rollback behavior, and log-retention choices must accompany packaging. Removing a host registration alone does not establish that the resident service stopped.
+[open: R8]
 
 ## Journey steps that imply MVP scope
 
@@ -240,3 +244,19 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 - Defined rule scopes, validation, conflict handling, and reload behavior.
 - Best-effort decision records readable for tuning and toolsmith proposals, plus external rule registration.
 - Upgrade compatibility, daemon lifecycle/version handling, and complete uninstall instructions.
+
+## Not yet settled
+
+1. **R1 — Runtime:** Node versions, platforms, system utilities, runtime-path configuration, launcher/socket locations, daemon startup/ownership, and desktop execution environments remain open; a published runtime contract and platform fault tests settle them.
+2. **R2 — Packaging:** Marketplace identifiers, Codex install commands/minimum version, one-package compatibility, and adapter invocations remain open; release packaging plus installation tests on both hosts settle them, including Codex’s documented compatibility root variables.
+3. **H1 — Claude CLI:** Settings, installation, deadlines, and model-visible delivery are documented but unverified by us; a live CLI installation-check and failure test settle them.
+4. **H2 — Claude Desktop/Cowork:** Plugin controls, hook/settings support, and runtime/socket access are unverified; separate live tests settle setup and coverage without guessing CLI inheritance.
+5. **H3 — Codex CLI:** Hook locations, enablement, concurrency, fail-open behavior, context/decision fields, PermissionRequest, and trust were researched November 2026 but remain unverified by us; live contract and installation tests settle them.
+6. **H4 — Codex desktop:** Discovery, CLI configuration sharing, execution location, restart requirements, trust, and visible delivery are unverified; desktop installation and transcript tests settle them.
+7. **H5 — IDEs:** Exact setup, CLI inheritance, tool aliases, remote workspaces, and shell coverage are unverified; tests per extension/version and execution environment settle them.
+8. **R3 — Installation check:** Rule serialization, activation, and diagnostic interfaces remain open; a packaged check rule with documented activation and a visible transcript settles them.
+9. **R4 — Justification:** Reason-quality validation, prior-block requirements, and narrower binding within compound inputs remain open; an accepted grammar/semantics specification and outcome tests settle them without claiming authenticated intent.
+10. **R5 — Analysis:** Matcher depth and any model-backed classification remain open; accepted coverage boundaries and bounded-cost outcome tests settle them.
+11. **R6 — Rules:** Serialization, editor/validation commands, file locations, user/project/local precedence, conflicts, inherited-rule disabling, and reload remain open; a schema, scope specification, and tested authoring journey settle them, keeping install scope distinct from rule scope.
+12. **R7 — Logs:** Location, versioned format, viewing command, retention, and command-secret handling remain open; a documented writer/reader contract and failure tests settle them without inheriting old dotfiles paths.
+13. **R8 — Lifecycle:** Upgrade/stop commands, cleanup paths, migration, rollback, and log-retention choices remain open; packaged lifecycle controls and upgrade/uninstall tests settle them, including proof that the resident service stops.
