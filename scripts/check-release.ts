@@ -3,10 +3,13 @@
  * checks reserve the 1.x boundary and deliberately expose no bypass mechanism.
  * They do not publish, tag, or change tracked release metadata.
  */
-import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { assembleReleasePlan } from "@changesets/assemble-release-plan";
+import { readConfig } from "@changesets/config";
+import { readPreState } from "@changesets/pre";
+import { readChangesets } from "@changesets/read";
+import { getPackages } from "@manypkg/get-packages";
 
 /** A shared diagnostic makes policy failures actionable in CI and local runs. */
 const policy =
@@ -107,35 +110,33 @@ async function checkVersions(root: string): Promise<void> {
     assertZeroVersion(manifest.version, path);
   }
 
-  // Use the installed CLI so dependency propagation, fixed groups, and prerelease
-  // semantics stay identical to the command that will apply package versions.
-  const temporary = await mkdtemp(join(root, ".release-plan-"));
-  try {
-    const output = join(temporary, "plan.json");
-    execFileSync(
-      process.execPath,
-      [
-        fileURLToPath(import.meta.resolve("@changesets/cli/bin.js")),
-        "status",
-        `--output=${output}`,
-      ],
-      { cwd: root, stdio: "pipe" },
+  // Use the same supported planner and inputs as Changesets version/status.
+  // Status also enforces changed-package eligibility against Git history, which
+  // is unrelated to the version boundary and rejects consumed-changeset states.
+  // An empty next plan is valid; config, dependency, and prerelease errors are not.
+  const packages = await getPackages(root);
+  const result = await readConfig(packages.rootDir, packages);
+  if (result.errors !== undefined) {
+    throw new Error(`Invalid Changesets config: ${result.errors.join("; ")}`);
+  }
+  for (const warning of result.warnings) {
+    console.warn(warning);
+  }
+  const [changesets, preState] = await Promise.all([
+    readChangesets(packages.rootDir),
+    readPreState(packages.rootDir),
+  ]);
+  const plan = assembleReleasePlan(
+    changesets,
+    packages,
+    result.config,
+    preState,
+  );
+  for (const release of plan.releases) {
+    assertZeroVersion(
+      release.newVersion,
+      `Projected version for ${release.name}`,
     );
-    const plan: unknown = JSON.parse(await readFile(output, "utf8"));
-    if (!isRecord(plan) || !Array.isArray(plan.releases)) {
-      throw new Error("Invalid Changesets release plan");
-    }
-    for (const release of plan.releases) {
-      if (!isRecord(release)) {
-        throw new Error("Invalid Changesets release entry");
-      }
-      assertZeroVersion(
-        release.newVersion,
-        `Projected version for ${String(release.name)}`,
-      );
-    }
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
   }
 }
 

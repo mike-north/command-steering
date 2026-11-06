@@ -1,7 +1,14 @@
 /** Release policy tests use real files and the installed Changesets planner. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 
@@ -41,10 +48,52 @@ async function fixture(
         `---\n"example": ${bump}\n---\nA deliberate behavior change.\n`,
       );
     }
+    git(root, ["init", "-b", "main"]);
+    git(root, ["add", "."]);
+    git(root, ["commit", "-m", "Fixture baseline"]);
     await run(root);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+/** Git history belongs to each fixture; no test may consult the enclosing worktree. */
+function git(root: string, args: readonly string[]): string {
+  const result = spawnSync(
+    "git",
+    ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Mike North",
+        GIT_AUTHOR_EMAIL: "michael.l.north@gmail.com",
+        GIT_COMMITTER_NAME: "Mike North",
+        GIT_COMMITTER_EMAIL: "michael.l.north@gmail.com",
+      },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return result.stdout;
+}
+
+/** Installed release tooling supplies the independent oracle for fixture outcomes. */
+function changeset(
+  root: string,
+  args: readonly string[],
+  fails = false,
+): string {
+  const result = spawnSync(
+    process.execPath,
+    [new URL(import.meta.resolve("@changesets/cli/bin.js")).pathname, ...args],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.ifError(result.error);
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, fails ? 1 : 0, output);
+  return output;
 }
 
 /** Exercise the same process exit and diagnostics that CI relies on. */
@@ -222,5 +271,202 @@ await test("the version command produces a 0.x version and changelog", async () 
       /0\.3\.0/,
     );
     check(root, "versions", false);
+  });
+});
+
+await test("G1 accepts the installed CLI empty changeset and major prose", async () => {
+  await fixture("0.8.0", undefined, async (root) => {
+    changeset(root, ["add", "--empty"]);
+    const name = (await readdir(join(root, ".changeset"))).find((name) =>
+      name.endsWith(".md"),
+    );
+    assert.ok(name);
+    const path = join(root, ".changeset", name);
+    assert.equal(await readFile(path, "utf8"), "---\n---\n");
+    check(root, "changesets", false);
+    await writeFile(path, "---\n---\nexample: major\n");
+    check(root, "changesets", false);
+    await writeFile(path, '---\n"example": major\n---\n');
+    assert.match(
+      check(root, "changesets", true),
+      /Major changeset is forbidden/,
+    );
+  });
+});
+
+await test("G2 validates complete SemVer independently of the major boundary", async () => {
+  for (const version of [
+    "0.8.0-rc..1",
+    "0.8.0-01",
+    "0.08.0",
+    "0.8.00",
+    "0.8.0-",
+    "0.8.0+",
+    "0.8.0+a..b",
+    "0.8.0-rc_1",
+  ]) {
+    await fixture(version, undefined, (root) => {
+      assert.match(
+        check(root, "versions", true),
+        /must have a valid 0.x version/,
+      );
+    });
+  }
+  for (const version of [
+    "0.8.0-rc.1",
+    "0.8.0-0",
+    "0.8.0-01a",
+    "0.8.0+01.build",
+    "0.8.0-rc.1+build.2",
+  ]) {
+    await fixture(version, undefined, (root) => {
+      changeset(root, ["status", "--output=plan.json"]);
+      check(root, "versions", false);
+    });
+  }
+});
+
+await test("G2 accepts a shallow detached checkout without main history", async () => {
+  await fixture("0.8.0", undefined, (root) => {
+    const clone = join(root, "checkout");
+    git(root, ["clone", "--depth=1", "--no-local", `file://${root}`, clone]);
+    git(clone, ["checkout", "--detach"]);
+    git(clone, ["update-ref", "-d", "refs/heads/main"]);
+    git(clone, ["update-ref", "-d", "refs/remotes/origin/main"]);
+    assert.equal(
+      git(clone, ["rev-parse", "--is-shallow-repository"]).trim(),
+      "true",
+    );
+    assert.match(
+      changeset(clone, ["status", "--output=plan.json"], true),
+      /main|diverged/i,
+    );
+    check(clone, "versions", false);
+  });
+});
+
+await test("G2 accepts an empty next plan after Version Packages consumes changesets", async () => {
+  await fixture("0.8.0", "minor", async (root) => {
+    git(root, ["checkout", "-b", "version-packages"]);
+    changeset(root, ["status", "--output=before.json"]);
+    changeset(root, ["version"]);
+    git(root, ["add", "packages", ".changeset"]);
+    git(root, ["commit", "-m", "Apply package versions"]);
+    assert.match(
+      changeset(root, ["status", "--output=after.json"], true),
+      /no changesets were found/,
+    );
+    const manifest: unknown = JSON.parse(
+      await readFile(join(root, "packages/example/package.json"), "utf8"),
+    );
+    assert.ok(
+      typeof manifest === "object" &&
+        manifest !== null &&
+        "version" in manifest,
+    );
+    assert.equal(manifest.version, "0.9.0");
+    check(root, "versions", false);
+  });
+});
+
+await test("G2 agrees with installed status and version for fixed, dependency, and prerelease plans", async () => {
+  for (const prerelease of [false, true]) {
+    await fixture("0.8.0", "minor", async (root) => {
+      await mkdir(join(root, "packages/dependent"));
+      await writeFile(
+        join(root, "packages/dependent/package.json"),
+        JSON.stringify({
+          name: "dependent",
+          version: "0.7.0",
+          dependencies: { example: "workspace:^" },
+        }),
+      );
+      const settings: unknown = JSON.parse(config);
+      assert.ok(typeof settings === "object" && settings !== null);
+      await writeFile(
+        join(root, ".changeset/config.json"),
+        JSON.stringify({ ...settings, fixed: [["example", "dependent"]] }),
+      );
+      if (prerelease) {
+        changeset(root, ["pre", "enter", "next"]);
+      }
+      changeset(root, ["status", "--output=oracle.json"]);
+      const plan: unknown = JSON.parse(
+        await readFile(join(root, "oracle.json"), "utf8"),
+      );
+      assert.ok(
+        typeof plan === "object" &&
+          plan !== null &&
+          "releases" in plan &&
+          Array.isArray(plan.releases),
+      );
+      assert.equal(plan.releases.length, 2);
+      for (const entry of plan.releases) {
+        const release: unknown = entry;
+        assert.ok(
+          typeof release === "object" &&
+            release !== null &&
+            "newVersion" in release,
+        );
+        assert.equal(release.newVersion, prerelease ? "0.9.0-next.0" : "0.9.0");
+      }
+      check(root, "versions", false);
+      changeset(root, ["version"]);
+      for (const name of ["example", "dependent"]) {
+        const manifest: unknown = JSON.parse(
+          await readFile(join(root, "packages", name, "package.json"), "utf8"),
+        );
+        assert.ok(
+          typeof manifest === "object" &&
+            manifest !== null &&
+            "version" in manifest,
+        );
+        assert.equal(manifest.version, prerelease ? "0.9.0-next.0" : "0.9.0");
+      }
+    });
+  }
+});
+
+await test("G2 preserves dependency-only propagation and fails closed on invalid config", async () => {
+  await fixture("0.8.0", "minor", async (root) => {
+    await mkdir(join(root, "packages/dependent"));
+    await writeFile(
+      join(root, "packages/dependent/package.json"),
+      JSON.stringify({
+        name: "dependent",
+        version: "0.7.0",
+        dependencies: { example: "0.8.0" },
+      }),
+    );
+    changeset(root, ["status", "--output=oracle.json"]);
+    const plan: unknown = JSON.parse(
+      await readFile(join(root, "oracle.json"), "utf8"),
+    );
+    assert.ok(
+      typeof plan === "object" &&
+        plan !== null &&
+        "releases" in plan &&
+        Array.isArray(plan.releases),
+    );
+    assert.equal(plan.releases.length, 2);
+    for (const entry of plan.releases) {
+      const release: unknown = entry;
+      assert.ok(
+        typeof release === "object" &&
+          release !== null &&
+          "name" in release &&
+          "newVersion" in release,
+      );
+      assert.equal(
+        release.newVersion,
+        release.name === "example" ? "0.9.0" : "0.7.1",
+      );
+    }
+    check(root, "versions", false);
+    await writeFile(
+      join(root, ".changeset/config.json"),
+      '{"fixed": "invalid"}',
+    );
+    assert.match(check(root, "versions", true), /Invalid Changesets config/);
   });
 });
