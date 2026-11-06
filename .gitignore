@@ -1,0 +1,4 @@
+node_modules/
+scratch/
+*.local.*
+.DS_Store
