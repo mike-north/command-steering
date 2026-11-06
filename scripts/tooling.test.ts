@@ -1,5 +1,6 @@
-/** Tooling contracts are exercised with invalid programs rather than config snapshots. */
+/** Tooling and shared-guidance contracts are exercised against maintained inputs and invalid fixtures. */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -331,4 +332,99 @@ await test("pnpm check rejects an implicit any in its maintained test helper", a
     assert.ifError(valid.error);
     assert.equal(valid.status, 0, valid.stdout + valid.stderr);
   });
+});
+
+/** The shared map is owner-ratified content; local formatting is not a permitted variant. */
+const ecosystemMapHash =
+  "70d3c639af497fdea72a40925c4c5048d24865c5e684f25f4a2aa47e55f100a2";
+
+/**
+ * Standalone, unique, ordered fences delimit raw bytes, including the map's final newline.
+ * Latin-1 is used only for locating ASCII fences: each character maps to exactly one byte,
+ * so Unicode and newline bytes in the returned buffer are never decoded or normalized.
+ */
+function ecosystemMapBytes(document: Buffer): Buffer {
+  const positions = document.toString("latin1");
+  const begins = [
+    ...positions.matchAll(/(?<=^|\n)<!-- ecosystem-map:begin -->\n/g),
+  ];
+  const ends = [
+    ...positions.matchAll(/(?<=^|\n)<!-- ecosystem-map:end -->(?:\n|$)/g),
+  ];
+  assert.equal(
+    begins.length,
+    1,
+    "exactly one standalone begin marker is required",
+  );
+  assert.equal(ends.length, 1, "exactly one standalone end marker is required");
+  const begin = begins[0];
+  const end = ends[0];
+  assert.ok(begin && end);
+  const start = begin.index + begin[0].length;
+  assert.ok(start <= end.index, "begin marker must precede end marker");
+  return document.subarray(start, end.index);
+}
+
+/** Hash the extracted bytes directly so even a one-byte local edit fails the contract. */
+function assertRatifiedEcosystemMap(document: Buffer): void {
+  assert.equal(
+    createHash("sha256").update(ecosystemMapBytes(document)).digest("hex"),
+    ecosystemMapHash,
+  );
+}
+
+await test("ecosystem map matches the ratified bytes", async () => {
+  assertRatifiedEcosystemMap(await readFile("AGENTS.md"));
+});
+
+await test("ecosystem map fences reject missing, duplicate, reordered, and inline markers", () => {
+  const begin = "<!-- ecosystem-map:begin -->";
+  const end = "<!-- ecosystem-map:end -->";
+  for (const invalid of [
+    "",
+    `${begin}\nmap\n`,
+    `map\n${end}\n`,
+    `${begin}\n${begin}\nmap\n${end}\n`,
+    `${begin}\nmap\n${end}\n${end}\n`,
+    `${end}\nmap\n${begin}\n`,
+    `prefix ${begin}\nmap\n${end}\n`,
+    `${begin}\nmap\n${end} suffix\n`,
+    `${begin}\r\nmap\r\n${end}\r\n`,
+    `prefix\r${begin}\nmap\n${end}\n`,
+  ]) {
+    assert.throws(() => ecosystemMapBytes(Buffer.from(invalid)));
+  }
+});
+
+await test("ecosystem map extraction preserves Unicode and terminal newline bytes", () => {
+  const content = Buffer.from("café → syntax\r\nfinal\n");
+  const document = Buffer.concat([
+    Buffer.from("outside\n<!-- ecosystem-map:begin -->\n"),
+    content,
+    Buffer.from("<!-- ecosystem-map:end -->\noutside\n"),
+  ]);
+  assert.deepEqual(ecosystemMapBytes(document), content);
+});
+
+await test("ecosystem map rejects isolated one-byte drift and newline changes", async () => {
+  const original = await readFile("AGENTS.md");
+  assertRatifiedEcosystemMap(original);
+  const content = ecosystemMapBytes(original);
+  const changed = Buffer.from(content);
+  changed[0] = changed[0] === 35 ? 36 : 35;
+  for (const mutation of [
+    changed,
+    content.subarray(0, content.length - 1),
+    Buffer.concat([content, Buffer.from("\n")]),
+    Buffer.from(content.toString("utf8").replaceAll("\n", "\r\n")),
+  ]) {
+    const document = Buffer.concat([
+      Buffer.from("<!-- ecosystem-map:begin -->\n"),
+      mutation,
+      Buffer.from("<!-- ecosystem-map:end -->\n"),
+    ]);
+    assert.throws(() => {
+      assertRatifiedEcosystemMap(document);
+    });
+  }
 });
