@@ -470,3 +470,156 @@ await test("G2 preserves dependency-only propagation and fails closed on invalid
     assert.match(check(root, "versions", true), /Invalid Changesets config/);
   });
 });
+
+/** Group constraints must be observed from the CLI, never inferred from intent alone. */
+const dependencyGroups = ["plain", "fixed", "linked"] as const;
+
+for (const group of dependencyGroups) {
+  for (const dependencyKind of ["dependencies", "peerDependencies"] as const) {
+    await test(`G2 follows the real ${group} ${dependencyKind} minor-only plan`, async (context) => {
+      await fixture("0.8.0", "minor", async (root) => {
+        await mkdir(join(root, "packages/dependent"));
+        await writeFile(
+          join(root, "packages/dependent/package.json"),
+          JSON.stringify({
+            name: "dependent",
+            version: "0.3.0",
+            // This range admits 0.8.x but cannot absorb the source's 0.9.0 release.
+            [dependencyKind]: { example: "^0.8.0" },
+          }),
+        );
+        const settings: unknown = JSON.parse(config);
+        assert.ok(typeof settings === "object" && settings !== null);
+        await writeFile(
+          join(root, ".changeset/config.json"),
+          JSON.stringify({
+            ...settings,
+            ...(group === "plain"
+              ? {}
+              : { [group]: [["example", "dependent"]] }),
+          }),
+        );
+        changeset(root, ["status", "--output=oracle.json"]);
+        const plan: unknown = JSON.parse(
+          await readFile(join(root, "oracle.json"), "utf8"),
+        );
+        assert.ok(
+          typeof plan === "object" &&
+            plan !== null &&
+            "releases" in plan &&
+            Array.isArray(plan.releases),
+        );
+        assert.equal(plan.releases.length, 2);
+        const expected = new Map([
+          ["example", "0.9.0"],
+          ["dependent", group === "plain" ? "0.3.1" : "0.9.0"],
+        ]);
+        for (const entry of plan.releases) {
+          const release: unknown = entry;
+          assert.ok(
+            typeof release === "object" &&
+              release !== null &&
+              "name" in release &&
+              typeof release.name === "string" &&
+              "newVersion" in release &&
+              "type" in release &&
+              "changesets" in release,
+          );
+          assert.ok(expected.has(release.name));
+          assert.equal(release.newVersion, expected.get(release.name));
+          assert.equal(
+            release.type,
+            release.name === "example" || group !== "plain" ? "minor" : "patch",
+          );
+          if (release.name === "dependent") {
+            assert.deepEqual(
+              release.changesets,
+              [],
+              "the dependent has no explicit release intent",
+            );
+          }
+          expected.delete(release.name);
+        }
+        assert.equal(expected.size, 0);
+        context.diagnostic(
+          `${group} ${dependencyKind} CLI oracle: ${JSON.stringify(plan)}`,
+        );
+        check(root, "changesets", false);
+        check(root, "versions", false);
+        changeset(root, ["version"]);
+        for (const [name, version] of [
+          ["example", "0.9.0"],
+          ["dependent", group === "plain" ? "0.3.1" : "0.9.0"],
+        ]) {
+          assert.ok(name);
+          const manifest: unknown = JSON.parse(
+            await readFile(
+              join(root, "packages", name, "package.json"),
+              "utf8",
+            ),
+          );
+          assert.ok(
+            typeof manifest === "object" &&
+              manifest !== null &&
+              "version" in manifest,
+          );
+          assert.equal(manifest.version, version);
+        }
+      });
+    });
+  }
+}
+
+await test("G2 names a dependent reaching 1.0.0 through an explicit major intent", async (context) => {
+  await fixture("0.8.0", "minor", async (root) => {
+    await mkdir(join(root, "packages/dependent"));
+    await writeFile(
+      join(root, "packages/dependent/package.json"),
+      JSON.stringify({
+        name: "dependent",
+        version: "0.3.0",
+        peerDependencies: { example: "^0.8.0" },
+      }),
+    );
+    // This is a distinct boundary case: the major is explicit, not dependency-inferred.
+    await writeFile(
+      join(root, ".changeset/change.md"),
+      '---\n"example": minor\n"dependent": major\n---\nChange both contracts.\n',
+    );
+    changeset(root, ["status", "--output=oracle.json"]);
+    const plan: unknown = JSON.parse(
+      await readFile(join(root, "oracle.json"), "utf8"),
+    );
+    assert.ok(
+      typeof plan === "object" &&
+        plan !== null &&
+        "releases" in plan &&
+        Array.isArray(plan.releases),
+    );
+    assert.equal(plan.releases.length, 2);
+    const releases: readonly unknown[] = plan.releases;
+    const [source, dependent] = releases;
+    assert.ok(
+      typeof source === "object" &&
+        source !== null &&
+        "name" in source &&
+        "newVersion" in source,
+    );
+    assert.equal(source.name, "example");
+    assert.equal(source.newVersion, "0.9.0");
+    assert.ok(
+      typeof dependent === "object" &&
+        dependent !== null &&
+        "name" in dependent &&
+        "newVersion" in dependent,
+    );
+    assert.equal(dependent.name, "dependent");
+    assert.equal(dependent.newVersion, "1.0.0");
+    context.diagnostic(`Explicit-major CLI oracle: ${JSON.stringify(plan)}`);
+    check(root, "changesets", true);
+    assert.match(
+      check(root, "versions", true),
+      /Projected version for dependent must have a valid 0\.x version; found 1\.0\.0/,
+    );
+  });
+});
