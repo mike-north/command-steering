@@ -30,7 +30,7 @@ We provide guardrails for cooperative agents sharing the operator's environment.
 - Containment of hostile agents.
 - Obfuscation chasing across encoded or dynamically constructed equivalents.
 - Replacement of host permissions.
-- Tool vetting, which belongs to toolsmith.
+- Tool vetting, which belongs to toolfab.
 - Async approval.
 
 A justified retry removes only the named steering objection; it neither grants host permission nor proves safety. A hard deny means this plugin offers no agent-controlled exception, not that the environment makes circumvention impossible.
@@ -43,7 +43,7 @@ The [original brainstorm](reference/brainstorm-2026-11.md) supplies exploration 
 
 This repository owns the engine, rule schema, outcome corpus, and plugin packaging. They are versioned and tested together. Rule instances are data with stable identities and independently expressed matchers and actions; changing advice must not require editing a hook script. Data must not disguise executable updates or evade host trust review.
 
-Toolsmith owns proposing and building narrow tools, not steering's engine or schema. It registers rule instances using command-steering's format. Steering supplies actionable denials and a readable record of decisions; it does not certify a proposed tool or silently grant its invocation.
+Toolfab owns proposing and building narrow tools, not steering's engine or schema. It registers rule instances using command-steering's format. Steering supplies actionable denials and a readable record of decisions; it does not certify a proposed tool or silently grant its invocation.
 
 Use `sh-ast`, the npm shell parser backed by mvdan/sh through WASM, and consume `sh-analysis` for higher-level observations and canonicalization, including command sites, wrapper chains, and interpreter invocations. Do not build another lexer or wrapper interpreter inside steering. Preserve unknown analysis facts as unknown. A word in prose is not a command site; executable substitutions within shell input need their own analysis.
 

@@ -6,7 +6,7 @@ This guide describes your complete journey with command-steering. Items marked [
 
 ## Decide whether it fits
 
-You might encounter command-steering when an agent repeatedly reaches for raw API calls instead of an approved tool, when a team shares shell conventions, or through a toolsmith tool that offers steering rules. Start with the [product principles](product-principles.md). Look for a demonstration in which harmless advice reaches the agent, a declined command does not run, and the agent successfully resubmits the suggested alternative.
+You might encounter command-steering when an agent repeatedly reaches for raw API calls instead of an approved tool, when a team shares shell conventions, or through a toolfab tool that offers steering rules. Start with the [product principles](product-principles.md). Look for a demonstration in which harmless advice reaches the agent, a declined command does not run, and the agent successfully resubmits the suggested alternative.
 
 You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, failure behavior, and uninstall path. More blocks alone are not evidence of value.
 
@@ -162,7 +162,7 @@ This uses decline-and-resubmit. Policy checks the candidate before recommending 
 Agent → shell: gh api repos/acme/widgets/actions/permissions
 Steering → agent: command-steering [gh-api-intent] block unless justified:
 Not run. Prefer a covering porcelain command or registered narrow tool.
-If none covers this read, propose a narrow tool with toolsmith, or retry with
+If none covers this read, use /toolfab to propose a narrow tool, or retry with
 a specific reason using this complete form:
 # command-steering:justify gh-api-intent -- No available tool exposes this repository Actions permission setting.
 gh api repos/acme/widgets/actions/permissions
@@ -195,7 +195,7 @@ Use one batched query that preserves the requested fields and pagination.
 If batching cannot preserve the result, explain the concrete limitation and retry:
 # command-steering:justify gh-request-loop -- <replace with the concrete batching limitation>
 for n in 1 2 3; do gh api repos/acme/widgets/issues/$n; done
-Alternatively, propose a narrow tool with toolsmith.
+Alternatively, use /toolfab to propose a narrow tool.
 ```
 
 Your agent replaces the reason placeholder or constructs and checks the batched query; steering does not fabricate a supposedly equivalent query. [open: R5]
@@ -222,7 +222,7 @@ Review steering events by rule and outcome, including original/canonical/propose
 
 [open: R7]
 
-When one exception repeats, give toolsmith the narrow task and relevant justification examples. Review the proposed tool and its permitted invocation through your normal approval process. Toolsmith registers a rule instance in steering's schema; steering must distinguish full coverage from partial help. Frequent redirects after registration suggest a discovery problem: improve how the agent finds the tool rather than celebrating more blocks.
+When one exception repeats, use `/toolfab` to give toolfab the narrow task and relevant justification examples. Review the proposed tool and its permitted invocation through your normal approval process. Toolfab registers a rule instance in steering's schema; steering must distinguish full coverage from partial help. Frequent redirects after registration suggest a discovery problem: improve how the agent finds the tool rather than celebrating more blocks.
 
 ## Upgrade and uninstall
 
@@ -242,7 +242,7 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 - Nudges, canonical resubmission, justified blocks, agent-driven rewrite blocks, and hard denies with actionable exits.
 - Parser-aware justification handling and policy evaluation of rewrite candidates and retries.
 - Defined rule scopes, validation, conflict handling, and reload behavior.
-- Best-effort decision records readable for tuning and toolsmith proposals, plus external rule registration.
+- Best-effort decision records readable for tuning and toolfab proposals, plus external rule registration.
 - Upgrade compatibility, daemon lifecycle/version handling, and complete uninstall instructions.
 
 ## Not yet settled
