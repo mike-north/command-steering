@@ -21,6 +21,23 @@ runtime narrowing.
 It aligns dependencies without prescribing a different semver range style.
 `pnpm check:knip` checks unused code and dependencies.
 
+## Release gates
+
+Every package, including the private root, must have a valid 0.x SemVer version.
+`pnpm check:changesets` rejects major declarations in changeset frontmatter;
+empty changesets from `changeset add --empty` and major mentions in prose are valid.
+`pnpm check:versions` checks current manifests and uses the same Changesets
+planning APIs as the installed CLI for projected versions, including dependency,
+fixed-group, and prerelease behavior. It validates the current snapshot without
+requiring Git history or changed-package release eligibility. An empty next plan
+is valid, including after Version Packages consumes the changesets. There is no
+override for the 0.x boundary.
+
+The root `tsconfig.json` covers the maintained tests and helpers under `scripts/`.
+The tooling regression suite injects an implicit parameter type into an isolated
+copy of a real test helper, requires `pnpm check` to report TS7006, and verifies
+that restoring the type restores a passing check.
+
 ## Future package API reports and documentation
 
 This private workspace root contains only development scripts and has no

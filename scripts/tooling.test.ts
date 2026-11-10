@@ -4,13 +4,14 @@ import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import {
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Extractor, ExtractorConfig } from "@microsoft/api-extractor";
 import { ESLint } from "eslint";
@@ -288,4 +289,46 @@ await test("the tooling test entrypoint is TypeScript and runs through the packa
   for (const legacy of ["eslint.config.js", "scripts/tooling.test.mjs"]) {
     await assert.rejects(readFile(legacy), { code: "ENOENT" });
   }
+});
+
+await test("pnpm check rejects an implicit any in its maintained test helper", async (context) => {
+  await fixture(async (root) => {
+    const tracked = spawnSync("git", ["ls-files", "-z"], { encoding: "utf8" });
+    assert.equal(tracked.status, 0, tracked.stderr);
+    // Copy maintained inputs, including pending test edits, without sharing mutable files.
+    for (const path of tracked.stdout.split("\0").filter(Boolean)) {
+      const target = join(root, path);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(path, target);
+    }
+    await cp("node_modules", join(root, "node_modules"), { recursive: true });
+    const path = join(root, "scripts/tooling.test.ts");
+    const source = await readFile(path, "utf8");
+    const typed =
+      "async function fixture(run: (root: string) => Promise<void>): Promise<void>";
+    assert.ok(source.includes(typed));
+    await writeFile(
+      path,
+      source.replace(typed, "async function fixture(run): Promise<void>"),
+    );
+    const invoke = () =>
+      spawnSync("pnpm", ["check"], { cwd: root, encoding: "utf8" });
+    const invalid = invoke();
+    assert.ifError(invalid.error);
+    assert.notEqual(invalid.status, 0);
+    assert.match(
+      invalid.stdout + invalid.stderr,
+      /scripts\/tooling\.test\.ts\(\d+,\d+\): error TS7006: Parameter 'run' implicitly has an 'any' type/,
+    );
+    context.diagnostic(
+      (invalid.stdout + invalid.stderr)
+        .split("\n")
+        .filter((line) => line.includes("TS7006"))
+        .join("\n"),
+    );
+    await writeFile(path, source);
+    const valid = invoke();
+    assert.ifError(valid.error);
+    assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  });
 });

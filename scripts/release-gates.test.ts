@@ -1,9 +1,20 @@
 /** Release policy tests use real files and the installed Changesets planner. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 /** Every failure must explain the owner's authority and the absence of a bypass. */
 const policy =
@@ -41,10 +52,52 @@ async function fixture(
         `---\n"example": ${bump}\n---\nA deliberate behavior change.\n`,
       );
     }
+    git(root, ["init", "-b", "main"]);
+    git(root, ["add", "."]);
+    git(root, ["commit", "-m", "Fixture baseline"]);
     await run(root);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+/** Git history belongs to each fixture; no test may consult the enclosing worktree. */
+function git(root: string, args: readonly string[]): string {
+  const result = spawnSync(
+    "git",
+    ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Mike North",
+        GIT_AUTHOR_EMAIL: "michael.l.north@gmail.com",
+        GIT_COMMITTER_NAME: "Mike North",
+        GIT_COMMITTER_EMAIL: "michael.l.north@gmail.com",
+      },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return result.stdout;
+}
+
+/** Installed release tooling supplies the independent oracle for fixture outcomes. */
+function changeset(
+  root: string,
+  args: readonly string[],
+  fails = false,
+): string {
+  const result = spawnSync(
+    process.execPath,
+    [new URL(import.meta.resolve("@changesets/cli/bin.js")).pathname, ...args],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.ifError(result.error);
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, fails ? 1 : 0, output);
+  return output;
 }
 
 /** Exercise the same process exit and diagnostics that CI relies on. */
@@ -222,5 +275,485 @@ await test("the version command produces a 0.x version and changelog", async () 
       /0\.3\.0/,
     );
     check(root, "versions", false);
+  });
+});
+
+await test("G1 accepts the installed CLI empty changeset and major prose", async () => {
+  await fixture("0.8.0", undefined, async (root) => {
+    changeset(root, ["add", "--empty"]);
+    const name = (await readdir(join(root, ".changeset"))).find((name) =>
+      name.endsWith(".md"),
+    );
+    assert.ok(name);
+    const path = join(root, ".changeset", name);
+    assert.equal(await readFile(path, "utf8"), "---\n---\n");
+    check(root, "changesets", false);
+    await writeFile(path, "---\n---\nexample: major\n");
+    check(root, "changesets", false);
+    await writeFile(path, '---\n"example": major\n---\n');
+    assert.match(
+      check(root, "changesets", true),
+      /Major changeset is forbidden/,
+    );
+  });
+});
+
+await test("G2 validates complete SemVer independently of the major boundary", async () => {
+  for (const version of [
+    "0.8.0-rc..1",
+    "0.8.0-01",
+    "0.08.0",
+    "0.8.00",
+    "0.8.0-",
+    "0.8.0+",
+    "0.8.0+a..b",
+    "0.8.0-rc_1",
+  ]) {
+    await fixture(version, undefined, (root) => {
+      assert.match(
+        check(root, "versions", true),
+        /must have a valid 0.x version/,
+      );
+    });
+  }
+  for (const version of [
+    "0.8.0-rc.1",
+    "0.8.0-0",
+    "0.8.0-01a",
+    "0.8.0+01.build",
+    "0.8.0-rc.1+build.2",
+  ]) {
+    await fixture(version, undefined, (root) => {
+      changeset(root, ["status", "--output=plan.json"]);
+      check(root, "versions", false);
+    });
+  }
+});
+
+await test("G2 accepts a shallow detached checkout without main history", async () => {
+  await fixture("0.8.0", undefined, (root) => {
+    const clone = join(root, "checkout");
+    git(root, ["clone", "--depth=1", "--no-local", `file://${root}`, clone]);
+    git(clone, ["checkout", "--detach"]);
+    git(clone, ["update-ref", "-d", "refs/heads/main"]);
+    git(clone, ["update-ref", "-d", "refs/remotes/origin/main"]);
+    assert.equal(
+      git(clone, ["rev-parse", "--is-shallow-repository"]).trim(),
+      "true",
+    );
+    assert.match(
+      changeset(clone, ["status", "--output=plan.json"], true),
+      /main|diverged/i,
+    );
+    check(clone, "versions", false);
+  });
+});
+
+await test("G2 accepts an empty next plan after Version Packages consumes changesets", async () => {
+  await fixture("0.8.0", "minor", async (root) => {
+    git(root, ["checkout", "-b", "version-packages"]);
+    changeset(root, ["status", "--output=before.json"]);
+    changeset(root, ["version"]);
+    git(root, ["add", "packages", ".changeset"]);
+    git(root, ["commit", "-m", "Apply package versions"]);
+    assert.match(
+      changeset(root, ["status", "--output=after.json"], true),
+      /no changesets were found/,
+    );
+    const manifest: unknown = JSON.parse(
+      await readFile(join(root, "packages/example/package.json"), "utf8"),
+    );
+    assert.ok(
+      typeof manifest === "object" &&
+        manifest !== null &&
+        "version" in manifest,
+    );
+    assert.equal(manifest.version, "0.9.0");
+    check(root, "versions", false);
+  });
+});
+
+await test("G2 agrees with installed status and version for fixed, dependency, and prerelease plans", async () => {
+  for (const prerelease of [false, true]) {
+    await fixture("0.8.0", "minor", async (root) => {
+      await mkdir(join(root, "packages/dependent"));
+      await writeFile(
+        join(root, "packages/dependent/package.json"),
+        JSON.stringify({
+          name: "dependent",
+          version: "0.7.0",
+          dependencies: { example: "workspace:^" },
+        }),
+      );
+      const settings: unknown = JSON.parse(config);
+      assert.ok(typeof settings === "object" && settings !== null);
+      await writeFile(
+        join(root, ".changeset/config.json"),
+        JSON.stringify({ ...settings, fixed: [["example", "dependent"]] }),
+      );
+      if (prerelease) {
+        changeset(root, ["pre", "enter", "next"]);
+      }
+      changeset(root, ["status", "--output=oracle.json"]);
+      const plan: unknown = JSON.parse(
+        await readFile(join(root, "oracle.json"), "utf8"),
+      );
+      assert.ok(
+        typeof plan === "object" &&
+          plan !== null &&
+          "releases" in plan &&
+          Array.isArray(plan.releases),
+      );
+      assert.equal(plan.releases.length, 2);
+      for (const entry of plan.releases) {
+        const release: unknown = entry;
+        assert.ok(
+          typeof release === "object" &&
+            release !== null &&
+            "newVersion" in release,
+        );
+        assert.equal(release.newVersion, prerelease ? "0.9.0-next.0" : "0.9.0");
+      }
+      check(root, "versions", false);
+      changeset(root, ["version"]);
+      for (const name of ["example", "dependent"]) {
+        const manifest: unknown = JSON.parse(
+          await readFile(join(root, "packages", name, "package.json"), "utf8"),
+        );
+        assert.ok(
+          typeof manifest === "object" &&
+            manifest !== null &&
+            "version" in manifest,
+        );
+        assert.equal(manifest.version, prerelease ? "0.9.0-next.0" : "0.9.0");
+      }
+    });
+  }
+});
+
+await test("G2 preserves dependency-only propagation and fails closed on invalid config", async () => {
+  await fixture("0.8.0", "minor", async (root) => {
+    await mkdir(join(root, "packages/dependent"));
+    await writeFile(
+      join(root, "packages/dependent/package.json"),
+      JSON.stringify({
+        name: "dependent",
+        version: "0.7.0",
+        dependencies: { example: "0.8.0" },
+      }),
+    );
+    changeset(root, ["status", "--output=oracle.json"]);
+    const plan: unknown = JSON.parse(
+      await readFile(join(root, "oracle.json"), "utf8"),
+    );
+    assert.ok(
+      typeof plan === "object" &&
+        plan !== null &&
+        "releases" in plan &&
+        Array.isArray(plan.releases),
+    );
+    assert.equal(plan.releases.length, 2);
+    for (const entry of plan.releases) {
+      const release: unknown = entry;
+      assert.ok(
+        typeof release === "object" &&
+          release !== null &&
+          "name" in release &&
+          "newVersion" in release,
+      );
+      assert.equal(
+        release.newVersion,
+        release.name === "example" ? "0.9.0" : "0.7.1",
+      );
+    }
+    check(root, "versions", false);
+    await writeFile(
+      join(root, ".changeset/config.json"),
+      '{"fixed": "invalid"}',
+    );
+    assert.match(check(root, "versions", true), /Invalid Changesets config/);
+  });
+});
+
+/** Persisted fixture metadata is untrusted until its object shape is established. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+await test("the CLI and direct dependency resolve the identical installed planner source", async (context) => {
+  const cliPackagePath = fileURLToPath(
+    import.meta.resolve("@changesets/cli/package.json"),
+  );
+  const cliOrigin = join(dirname(cliPackagePath), "dist/status.mjs");
+  // Resolve from the actual status module's origin, rather than assuming root hoisting.
+  const fromCli = createRequire(cliOrigin);
+  const cliPlanner = await realpath(
+    fromCli.resolve("@changesets/assemble-release-plan"),
+  );
+  const directPlanner = await realpath(
+    fileURLToPath(import.meta.resolve("@changesets/assemble-release-plan")),
+  );
+  assert.equal(cliPlanner, directPlanner);
+  const cliPlannerPackagePath = await realpath(
+    fromCli.resolve("@changesets/assemble-release-plan/package.json"),
+  );
+  const directPlannerPackagePath = await realpath(
+    fileURLToPath(
+      import.meta.resolve("@changesets/assemble-release-plan/package.json"),
+    ),
+  );
+  assert.equal(cliPlannerPackagePath, directPlannerPackagePath);
+  const cliManifest: unknown = JSON.parse(
+    await readFile(cliPackagePath, "utf8"),
+  );
+  const plannerManifest: unknown = JSON.parse(
+    await readFile(cliPlannerPackagePath, "utf8"),
+  );
+  assert.ok(isRecord(cliManifest) && isRecord(plannerManifest));
+  assert.equal(cliManifest.version, "3.0.3");
+  assert.equal(plannerManifest.version, "7.0.0");
+  const cliSource = await readFile(cliPlanner);
+  const directSource = await readFile(directPlanner);
+  const cliHash = createHash("sha256").update(cliSource).digest("hex");
+  const directHash = createHash("sha256").update(directSource).digest("hex");
+  assert.equal(cliHash, directHash);
+  assert.match(
+    await readFile(cliOrigin, "utf8"),
+    /import \{ assembleReleasePlan \} from "@changesets\/assemble-release-plan"/,
+  );
+  const lines = cliSource.toString("utf8").split("\n");
+  const patchCases = lines
+    .slice(94, 100)
+    .map((line, index) => `${String(index + 95)}: ${line}`)
+    .join("\n");
+  assert.match(
+    patchCases,
+    /case "dependencies":[\s\S]*case "optionalDependencies":[\s\S]*case "peerDependencies":[\s\S]*type = "patch"/,
+  );
+  context.diagnostic(
+    `Planner identity: ${JSON.stringify({ cliPackagePath, cliVersion: cliManifest.version, cliOrigin, cliPlanner, directPlanner, cliPlannerPackagePath, directPlannerPackagePath, plannerVersion: plannerManifest.version, cliHash, directHash })}`,
+  );
+  context.diagnostic(`Installed planner source lines 95-100:\n${patchCases}`);
+});
+
+/** Group constraints must be observed from the CLI, never inferred from intent alone. */
+const dependencyGroups = ["plain", "fixed", "linked"] as const;
+
+for (const group of dependencyGroups) {
+  for (const dependencyKind of ["dependencies", "peerDependencies"] as const) {
+    // The exact peer range isolates range spelling from toolchain-version behavior.
+    for (const range of group === "plain" &&
+    dependencyKind === "peerDependencies"
+      ? ["^0.8.0", "0.8.0"]
+      : ["^0.8.0"]) {
+      await test(`G2 follows the real ${group} ${dependencyKind} ${range} minor-only plan`, async (context) => {
+        await fixture("0.8.0", "minor", async (root) => {
+          await mkdir(join(root, "packages/dependent"));
+          await writeFile(
+            join(root, "packages/dependent/package.json"),
+            JSON.stringify({
+              name: "dependent",
+              version: "0.3.0",
+              // Both ranges admit the current source but cannot absorb its 0.9.0 release.
+              [dependencyKind]: { example: range },
+            }),
+          );
+          const settings: unknown = JSON.parse(config);
+          assert.ok(typeof settings === "object" && settings !== null);
+          await writeFile(
+            join(root, ".changeset/config.json"),
+            JSON.stringify({
+              ...settings,
+              ...(group === "plain"
+                ? {}
+                : { [group]: [["example", "dependent"]] }),
+            }),
+          );
+          // Read the actual CLI inputs back from disk so object construction cannot mask
+          // an accidental runtime dependency edge or peer-policy override in the fixture.
+          const manifestText = await readFile(
+            join(root, "packages/dependent/package.json"),
+            "utf8",
+          );
+          const configText = await readFile(
+            join(root, ".changeset/config.json"),
+            "utf8",
+          );
+          const persistedManifest: unknown = JSON.parse(manifestText);
+          const persistedConfig: unknown = JSON.parse(configText);
+          assert.ok(isRecord(persistedManifest) && isRecord(persistedConfig));
+          assert.deepEqual(persistedManifest, {
+            name: "dependent",
+            version: "0.3.0",
+            [dependencyKind]: { example: range },
+          });
+          assert.deepEqual(persistedManifest[dependencyKind], {
+            example: range,
+          });
+          for (const edge of [
+            "dependencies",
+            "devDependencies",
+            "optionalDependencies",
+            "peerDependencies",
+          ]) {
+            if (edge !== dependencyKind) {
+              assert.equal(
+                Object.hasOwn(persistedManifest, edge),
+                false,
+                `Unexpected fallback edge: ${edge}`,
+              );
+            }
+          }
+          assert.deepEqual(
+            persistedConfig.fixed,
+            group === "fixed" ? [["example", "dependent"]] : [],
+          );
+          assert.deepEqual(
+            persistedConfig.linked,
+            group === "linked" ? [["example", "dependent"]] : [],
+          );
+          assert.ok(
+            persistedConfig.onlyUpdatePeerDependentsWhenOutOfRange ===
+              undefined ||
+              persistedConfig.onlyUpdatePeerDependentsWhenOutOfRange === false,
+          );
+          const experimental =
+            persistedConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH;
+          if (experimental !== undefined) {
+            assert.ok(isRecord(experimental));
+            assert.ok(
+              experimental.onlyUpdatePeerDependentsWhenOutOfRange ===
+                undefined ||
+                experimental.onlyUpdatePeerDependentsWhenOutOfRange === false,
+            );
+          }
+          context.diagnostic(
+            `Persisted ${group} ${dependencyKind} ${range} inputs: ${JSON.stringify({ manifestText, configText })}`,
+          );
+          changeset(root, ["status", "--output=oracle.json"]);
+          const plan: unknown = JSON.parse(
+            await readFile(join(root, "oracle.json"), "utf8"),
+          );
+          assert.ok(
+            typeof plan === "object" &&
+              plan !== null &&
+              "releases" in plan &&
+              Array.isArray(plan.releases),
+          );
+          assert.equal(plan.releases.length, 2);
+          const expected = new Map([
+            ["example", "0.9.0"],
+            ["dependent", group === "plain" ? "0.3.1" : "0.9.0"],
+          ]);
+          for (const entry of plan.releases) {
+            const release: unknown = entry;
+            assert.ok(
+              typeof release === "object" &&
+                release !== null &&
+                "name" in release &&
+                typeof release.name === "string" &&
+                "newVersion" in release &&
+                "type" in release &&
+                "changesets" in release,
+            );
+            assert.ok(expected.has(release.name));
+            assert.equal(release.newVersion, expected.get(release.name));
+            assert.equal(
+              release.type,
+              release.name === "example" || group !== "plain"
+                ? "minor"
+                : "patch",
+            );
+            if (release.name === "dependent") {
+              assert.deepEqual(
+                release.changesets,
+                [],
+                "the dependent has no explicit release intent",
+              );
+            }
+            expected.delete(release.name);
+          }
+          assert.equal(expected.size, 0);
+          context.diagnostic(
+            `${group} ${dependencyKind} ${range} CLI oracle: ${JSON.stringify(plan)}`,
+          );
+          check(root, "changesets", false);
+          check(root, "versions", false);
+          changeset(root, ["version"]);
+          for (const [name, version] of [
+            ["example", "0.9.0"],
+            ["dependent", group === "plain" ? "0.3.1" : "0.9.0"],
+          ]) {
+            assert.ok(name);
+            const manifest: unknown = JSON.parse(
+              await readFile(
+                join(root, "packages", name, "package.json"),
+                "utf8",
+              ),
+            );
+            assert.ok(
+              typeof manifest === "object" &&
+                manifest !== null &&
+                "version" in manifest,
+            );
+            assert.equal(manifest.version, version);
+          }
+        });
+      });
+    }
+  }
+}
+
+await test("G2 names a dependent reaching 1.0.0 through an explicit major intent", async (context) => {
+  await fixture("0.8.0", "minor", async (root) => {
+    await mkdir(join(root, "packages/dependent"));
+    await writeFile(
+      join(root, "packages/dependent/package.json"),
+      JSON.stringify({
+        name: "dependent",
+        version: "0.3.0",
+        peerDependencies: { example: "^0.8.0" },
+      }),
+    );
+    // This is a distinct boundary case: the major is explicit, not dependency-inferred.
+    await writeFile(
+      join(root, ".changeset/change.md"),
+      '---\n"example": minor\n"dependent": major\n---\nChange both contracts.\n',
+    );
+    changeset(root, ["status", "--output=oracle.json"]);
+    const plan: unknown = JSON.parse(
+      await readFile(join(root, "oracle.json"), "utf8"),
+    );
+    assert.ok(
+      typeof plan === "object" &&
+        plan !== null &&
+        "releases" in plan &&
+        Array.isArray(plan.releases),
+    );
+    assert.equal(plan.releases.length, 2);
+    const releases: readonly unknown[] = plan.releases;
+    const [source, dependent] = releases;
+    assert.ok(
+      typeof source === "object" &&
+        source !== null &&
+        "name" in source &&
+        "newVersion" in source,
+    );
+    assert.equal(source.name, "example");
+    assert.equal(source.newVersion, "0.9.0");
+    assert.ok(
+      typeof dependent === "object" &&
+        dependent !== null &&
+        "name" in dependent &&
+        "newVersion" in dependent,
+    );
+    assert.equal(dependent.name, "dependent");
+    assert.equal(dependent.newVersion, "1.0.0");
+    context.diagnostic(`Explicit-major CLI oracle: ${JSON.stringify(plan)}`);
+    check(root, "changesets", true);
+    assert.match(
+      check(root, "versions", true),
+      /Projected version for dependent must have a valid 0\.x version; found 1\.0\.0/,
+    );
   });
 });
