@@ -13,6 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Changesets compares against the configured base branch by name; a pull
+      # request checkout has only a remote-tracking ref for it.
+      - name: Provide the Changesets base branch
+        run: git rev-parse --verify --quiet main || git branch main origin/main
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
