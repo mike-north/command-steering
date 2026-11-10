@@ -30,7 +30,7 @@ We provide guardrails for cooperative agents sharing the operator's environment.
 - Containment of hostile agents.
 - Obfuscation chasing across encoded or dynamically constructed equivalents.
 - Replacement of host permissions.
-- Tool vetting, which belongs to toolfab.
+- Tool vetting; see the fenced [ecosystem map](../AGENTS.md#ecosystem-map).
 - Async approval.
 
 A justified retry removes only the named steering objection; it neither grants host permission nor proves safety. A hard deny means this plugin offers no agent-controlled exception, not that the environment makes circumvention impossible.
@@ -39,13 +39,13 @@ A justified retry removes only the named steering objection; it neither grants h
 
 ### Ownership and boundaries
 
-The [original brainstorm](reference/brainstorm-2026-11.md) supplies exploration and host research, not a specification; settled ownership, TypeScript architecture, and journey-first planning decisions govern where it differs.
+The [original brainstorm](reference/brainstorm-2026-11.md) supplies exploration and host research, not a specification; the fenced [ecosystem map](../AGENTS.md#ecosystem-map), TypeScript architecture, and journey-first planning decisions govern where it differs.
 
-This repository owns the engine, rule schema, outcome corpus, and plugin packaging. They are versioned and tested together. Rule instances are data with stable identities and independently expressed matchers and actions; changing advice must not require editing a hook script. Data must not disguise executable updates or evade host trust review.
+See the fenced [ecosystem map](../AGENTS.md#ecosystem-map) for ownership and contribution boundaries. The engine, rule schema, outcome corpus, and plugin packaging are versioned and tested together. Rule instances are data with stable identities and independently expressed matchers and actions; changing advice must not require editing a hook script. Data must not disguise executable updates or evade host trust review.
 
-Toolfab owns proposing and building narrow tools, not steering's engine or schema. It registers rule instances using command-steering's format. Steering supplies actionable denials and a readable record of decisions; it does not certify a proposed tool or silently grant its invocation.
+Steering supplies actionable denials and a readable record of decisions; it does not silently grant an invocation.
 
-Use `sh-ast`, the npm shell parser backed by mvdan/sh through WASM, and consume `sh-analysis` for higher-level observations and canonicalization, including command sites, wrapper chains, and interpreter invocations. Do not build another lexer or wrapper interpreter inside steering. Preserve unknown analysis facts as unknown. A word in prose is not a command site; executable substitutions within shell input need their own analysis.
+Preserve unknown analysis facts as unknown. A word in prose is not a command site; executable substitutions within shell input need their own analysis.
 
 Every package stays in the 0.x series until the owner alone declares its shape stable. No consumers exist yet: add no compatibility shims, re-exports, or deprecation periods. Make breaking changes cleanly and update consumers together.
 

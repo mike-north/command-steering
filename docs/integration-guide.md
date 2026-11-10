@@ -222,7 +222,7 @@ Review steering events by rule and outcome, including original/canonical/propose
 
 [open: R7]
 
-When one exception repeats, use `/toolfab` to give toolfab the narrow task and relevant justification examples. Review the proposed tool and its permitted invocation through your normal approval process. Toolfab registers a rule instance in steering's schema; steering must distinguish full coverage from partial help. Frequent redirects after registration suggest a discovery problem: improve how the agent finds the tool rather than celebrating more blocks.
+When one exception repeats, use `/toolfab` to give toolfab the narrow task and relevant justification examples. Review the proposed tool and its permitted invocation through your normal approval process. See the fenced [ecosystem map](../AGENTS.md#ecosystem-map) for the registration boundary. Steering must distinguish full coverage from partial help. Frequent redirects after registration suggest a discovery problem: improve how the agent finds the tool rather than celebrating more blocks.
 
 ## Upgrade and uninstall
 

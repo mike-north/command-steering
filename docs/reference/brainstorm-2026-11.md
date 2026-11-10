@@ -1,4 +1,4 @@
-Provenance: Original command-steering handoff supplied November 2026; retained verbatim below as brainstorming, not specification.
+Provenance: Original command-steering handoff supplied November 2026; brainstorming, not specification.
 
 # Command Steering — Handoff for Implementing Agent
 
@@ -8,7 +8,7 @@ Owner: Mike. Date of discussion: Nov 4–5, 2026.
 ## 1. What this is
 Command steering is a plugin for AI coding agents (Anthropic and OpenAI hosts only) that intercepts shell commands before they run and redirects agents toward better patterns. Responses range from soft suggestions to hard blocks or rewrites.
 Core premise (decided): agents share the user's environment; there is always a way around any rule. Goal is to prevent/mitigate accidents by well-meaning agents, not contain adversaries. Depends on agents being receptive. Cheap check catching the literal obvious form is the right tradeoff.
-Non-goals: not a sandbox/security boundary; not chasing obfuscated forms (eval, encoded) — opaque execution gets steering feedback not analysis; not building/vetting narrow autonomous scripts (that's §9); not resolving rule precedence across config layers until M6.
+Non-goals: not a sandbox/security boundary; not chasing obfuscated forms (eval, encoded) — opaque execution gets steering feedback not analysis; ecosystem boundaries follow the fenced [ecosystem map](../../AGENTS.md#ecosystem-map); not resolving rule precedence across config layers until M6.
 Design principle: Every block points somewhere (better tool, justification path, propose-narrow-tool path, or stop-and-ask-human).
 
 ## 2. Core model
@@ -46,7 +46,7 @@ Claude Code (verify): PreToolUse allow/deny/ask + updatedInput. OPEN: non-blocki
 Blocking ask via ALLW (near-term, decided): Codex can't return ask → hook holds open while human decides in ALLW (Mike's macOS HITL approval app). Contract: hook→ALLW {command canonical+original, justification, host, surface, cwd, rule id}; ALLW→hook approve|deny. Hook self-denies shortly before timeout. Transport open.
 
 ## 9. Interfaces
-9.1 Narrow-script component (external, = toolsmith): mines justification logs into narrow scripts and owns their safety. Steering owes it: structured log; denial feedback mentioning "propose a narrow tool" (configurable); THE RULE FORMAT (steering owns schema for "when you see X suggest narrow tool Y"). It owes steering: rule instances. Rule store must accept externally registered rules (M6).
+9.1 See the fenced [ecosystem map](../../AGENTS.md#ecosystem-map) for layer responsibilities and interfaces.
 9.2 ALLW (§8.4).
 9.3 Async approval layer: future idea, NOT on roadmap. Execution tokens bound to command hash, minted via hardware key / 1Password key; steering only verifies tokens. Hardware variant is a real guarantee.
 
