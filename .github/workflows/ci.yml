@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Changesets compares against the configured base branch by name; a pull
+      # request checkout has only a remote-tracking ref for it.
+      - name: Provide the Changesets base branch
+        run: git rev-parse --verify --quiet main || git branch main origin/main
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # These independent steps remain visible even when the other gate fails.
+      - name: G1 - Keep changesets in the 0.x series
+        run: pnpm check:changesets
+      - name: G2 - Keep current and projected versions in the 0.x series
+        if: ${{ !cancelled() }}
+        run: pnpm check:versions
+      - name: Build workspace
+        if: ${{ !cancelled() }}
+        run: pnpm build
+      - name: Check tooling
+        if: ${{ !cancelled() }}
+        run: pnpm check:syncpack && pnpm check:knip
+      - name: Check API reports
+        if: ${{ !cancelled() }}
+        run: pnpm check:api-report
+      - name: Check scaffold
+        if: ${{ !cancelled() }}
+        run: pnpm check:packages && pnpm check:types && pnpm check:lint
+      - name: Test release gates
+        if: ${{ !cancelled() }}
+        run: pnpm test
