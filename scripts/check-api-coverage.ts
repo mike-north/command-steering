@@ -3,22 +3,23 @@
  *
  * The root `check:api-report` runs each package's own `check:api-report` script with
  * `pnpm -r --if-present`, which silently skips a package that never defines one. This
- * check closes that gap: a workspace package that declares a programmatic entrypoint
- * must carry the report wiring, so a new package cannot pass CI unmonitored.
+ * check closes that gap: every workspace package must carry the report wiring unless it
+ * is explicitly executable-only, so a new package cannot pass CI unmonitored.
  *
- * A package is a programmatic surface when its manifest declares a runtime or
- * declaration route (main, module, browser, exports, types, typings, typesVersions).
- * A package that exposes only executables (`bin`) or a plugin manifest declares none of
- * these and is exempt; it states that exemption in its own README.
+ * Exemption is positive, never inferred from absence: a package is exempt only when it
+ * declares `bin` (or the plugin-only marker `"commandSteering": { "pluginOnly": true }`)
+ * and declares none of main, module, browser, exports, types, typings or typesVersions.
+ * A package with no entry fields at all still has Node's implicit `index.js` entry, so it
+ * needs wiring too.
  *
  * The check reads manifests and files only. It does not run API Extractor, and it does
- * not decide what a package's API is.
+ * not decide what a package's API is. It assumes a cooperative author.
  */
 import { access, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { getPackages } from "@manypkg/get-packages";
 
-/** Manifest fields that make a package a programmatic surface rather than CLI/plugin-only. */
+/** Manifest fields that declare a programmatic entrypoint, which executable-only packages must not have. */
 const surfaceFields = [
   "main",
   "module",
@@ -43,31 +44,65 @@ async function readRecord(path: string): Promise<Record<string, unknown>> {
   return parsed;
 }
 
+/** Whether the manifest explicitly declares itself executable-only (CLI or plugin). */
+function declaresExecutableOnly(manifest: Record<string, unknown>): boolean {
+  const marker = manifest.commandSteering;
+  return "bin" in manifest || (isRecord(marker) && marker.pluginOnly === true);
+}
+
+/**
+ * Whether one command segment of the script (split on `&&` and `;`) is
+ * `api-extractor run` that validates rather than rewrites the committed report.
+ */
+function runsValidatingExtractor(script: string): "ok" | "local" | "absent" {
+  let result: "ok" | "local" | "absent" = "absent";
+  for (const segment of script.split(/&&|;/)) {
+    const words = segment.trim().split(/\s+/);
+    if (words[0] !== "api-extractor" || words[1] !== "run") {
+      continue;
+    }
+    result = words.some((word) => word === "--local" || word === "-l")
+      ? "local"
+      : "ok";
+    if (result === "ok") {
+      return result;
+    }
+  }
+  return result;
+}
+
 /**
  * Collect every wiring problem for the workspace packages under `cwd`. An empty result
- * means each programmatic package is covered by the recursive API report check.
+ * means each package that is not explicitly executable-only is covered by the recursive
+ * API report check.
  */
 async function findProblems(cwd: string): Promise<string[]> {
   const problems: string[] = [];
   const workspace = await getPackages(cwd);
+  const base = resolve(workspace.rootDir, "api-extractor-base.json");
   // The root is tooling infrastructure with no product API; only workspace packages count.
   for (const pkg of workspace.packages) {
     const manifest = await readRecord(join(pkg.dir, "package.json"));
     const declared = surfaceFields.filter((field) => field in manifest);
-    if (declared.length === 0) {
+    if (declared.length === 0 && declaresExecutableOnly(manifest)) {
       continue;
     }
     const name = pkg.packageJson.name;
-    const where = `${name} declares ${declared.join(", ")}`;
+    const where =
+      declared.length > 0
+        ? `${name} declares ${declared.join(", ")}`
+        : `${name} is not marked executable-only (no bin or plugin-only marker) and so has an implicit entrypoint`;
     const scripts = manifest.scripts;
     const report = isRecord(scripts) ? scripts["check:api-report"] : undefined;
-    if (typeof report !== "string" || !/\bapi-extractor run\b/.test(report)) {
+    const run =
+      typeof report === "string" ? runsValidatingExtractor(report) : "absent";
+    if (run === "absent") {
       problems.push(
-        `${where} but has no check:api-report script running "api-extractor run"; CLI- or plugin-only packages declare none of these fields`,
+        `${where} but has no check:api-report script with an "api-extractor run" command`,
       );
-    } else if (/--local\b/.test(report)) {
+    } else if (run === "local") {
       problems.push(
-        `${name}: check:api-report must validate the committed report; --local would accept drift`,
+        `${name}: check:api-report must validate the committed report; --local (-l) would accept drift`,
       );
     }
     const configPath = join(pkg.dir, "api-extractor.json");
@@ -80,10 +115,10 @@ async function findProblems(cwd: string): Promise<string[]> {
     const config = await readRecord(configPath);
     if (
       typeof config.extends !== "string" ||
-      !config.extends.endsWith("api-extractor-base.json")
+      resolve(pkg.dir, config.extends) !== base
     ) {
       problems.push(
-        `${name}: api-extractor.json must extend the shared api-extractor-base.json`,
+        `${name}: api-extractor.json must extend the root api-extractor-base.json`,
       );
     }
   }

@@ -15,8 +15,8 @@ map in [AGENTS.md](AGENTS.md).
 
 ## Set up
 
-You need Node.js 24 or later and pnpm. Run `corepack enable` and the version pinned in `packageManager` is
-used.
+You need Node.js 24 or later and pnpm. Run `corepack enable` and the version pinned in
+`packageManager` is used.
 
 ```sh
 pnpm install --frozen-lockfile

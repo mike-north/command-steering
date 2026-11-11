@@ -5,9 +5,9 @@ How the repository's build, checks and release gates work. For the contributor w
 
 ## TypeScript tooling
 
-Use Node.js 24 or later and the pinned pnpm version. Run `pnpm build`, `pnpm check`, and `pnpm test` before
-committing. `pnpm check:lint-ts` runs strict type-aware ESLint for all `.ts`, `.tsx`, `.mts`, and
-`.cts` sources; every source must belong to its nearest tsconfig. Extend the root tsconfig for
+Use Node.js 24 or later and the pinned pnpm version. Run `pnpm build`, `pnpm check`, and `pnpm test`
+before committing. `pnpm check:lint-ts` runs strict type-aware ESLint for all `.ts`, `.tsx`, `.mts`,
+and `.cts` sources; every source must belong to its nearest tsconfig. Extend the root tsconfig for
 workspace packages, keeping `strict` and `noImplicitAny` enabled. Suppressions require a description
 on the same directive and must be used. An `any` exception is permitted only on the specific line
 with a reason why that type is appropriate; prefer `unknown` and runtime narrowing.
@@ -61,11 +61,12 @@ Commit both the report and `docs/api/<unscopedPackageName>/`.
 Packages are published unscoped, or under a project organization scope.
 
 `pnpm -r --if-present` skips a package that defines no `check:api-report` script, so
-`pnpm check:api-report` first runs `scripts/check-api-coverage.ts`. It fails for any workspace package
-that declares `main`, `module`, `browser`, `exports`, `types`, `typings` or `typesVersions` but lacks
-an `api-extractor.json` extending the shared base or a `check:api-report` script running
-`api-extractor run` without `--local`. A package that declares none of those fields (CLI- or
-plugin-only) is exempt.
+`pnpm check:api-report` first runs `scripts/check-api-coverage.ts`. A workspace package is exempt only
+when it declares `bin` (or the plugin-only marker `"commandSteering": { "pluginOnly": true }`) and
+declares none of `main`, `module`, `browser`, `exports`, `types`, `typings` or `typesVersions`.
+Every other package, including one that relies on Node's implicit `index.js` entry, fails unless it
+has an `api-extractor.json` that extends the root `api-extractor-base.json` and a `check:api-report`
+script with an `api-extractor run` command (without `--local` or `-l`, which would accept drift).
 
 CI runs `pnpm build` before `pnpm check:api-report`, which recursively invokes package report checks
 in validation mode (without `--local`). Report drift fails CI. `pnpm build:docs` recursively
