@@ -1,16 +1,15 @@
-Provenance: Command-steering latency spike report from the ai-plugins command-steering-latency-spike branch, measured November 6, 2026; retained verbatim below.
-
 # Command-steering latency spike
 
-Measured November 6, 2026, on branch `command-steering-latency-spike`, starting at
-repository commit `b8fe843`. This is an implementation experiment for the supplied
-handoff's §§3, 4, and 10/M1, not a product implementation or a final stack decision.
+Measured November 6, 2026. This is an implementation experiment for the evaluation
+pipeline, canonicalization, and first-build-step sections of the
+[design notes](brainstorm-2026-11.md) (§§3, 4, and 10), not a product implementation or a
+final stack decision.
 
 **Result:** fresh Node/WASM processes took about **51–54 ms median**. A resident
 Node/WASM engine reached **3.5 ms median through a Go client**, while direct native
 Go reached **3.1–3.2 ms**. The V8 module compile cache provided little improvement.
 Starting the daemon on demand cost **57–73 ms median**. The measured six-hook subset
-cost **141–142 ms median**; the actual ten configured Bash hooks cost **206–209 ms**.
+cost **141–142 ms median**; an existing chain of ten Bash hooks cost **206–209 ms**.
 These are process-to-response costs, before the agent host's own hook dispatch.
 
 ## Method and boundaries
@@ -23,8 +22,7 @@ machine, not an isolated benchmark host; a mid-sweep load-average observation wa
 12.12/6.81/6.09. Results should be repeated on supported lower-end machines before
 setting a release gate. No CPU affinity, thermal control, or disk-cache flush was used.
 
-`brew list hyperfine` reported no installed keg. Installing it would write outside
-the worktree, contrary to this task's filesystem boundary, so the fallback was a
+`hyperfine` was not installed, so the measurement used a
 Go measurement loop run under `/usr/bin/time -l`. The loop uses Go's monotonic
 clock around child startup through complete stdout receipt and process exit,
 retaining sub-millisecond resolution. `/usr/bin/time` corroborates the entire sweep
@@ -74,13 +72,13 @@ Outputs for `ls` and the pipeline carry context `ls`; the heredoc carries `cat`:
 
 No `permissionDecision: allow` is emitted. A transport failure emits neutral `{}`
 rather than a permission grant. The existing hooks emit nothing on these samples;
-their output is checked separately. Thus the baseline measures the installed
+their output is checked separately. Thus the baseline measures the existing
 chain's actual cost, not equivalent rule coverage or identical policy behavior.
 
 This is deliberately less than the full §4 pipeline: no prefix unwrapping,
 cwd tracking, path/symlink resolution, script-file recursion, rewrites, logging,
-or host-specific adapter integration. The numbers establish a lower-cost M1-shaped
-steel thread; they do not prove the eventual M3 pipeline meets its budget.
+or host-specific adapter integration. The numbers establish a lower-cost first-build-step-shaped
+steel thread; they do not prove the eventual canonicalization pipeline meets its budget.
 
 ## Results
 
@@ -100,8 +98,8 @@ new-engine result was checked for valid JSON, `PreToolUse`, and the expected con
 | B: unreachable, Bash wrapper, auto-start disabled | 9.31 / 10.01 | 9.39 / 10.34 | 9.18 / 9.71 |
 | B: unreachable, Go client, auto-start disabled | 2.64 / 3.04 | 2.62 / 2.88 | 2.75 / 3.03 |
 | C: native Go, fresh process each time | 3.17 / 3.57 | 3.15 / 3.66 | 3.14 / 3.93 |
-| D: six-hook steering/guard subset, sequential | 141.32 / 156.63 | 141.14 / 152.64 | 141.89 / 155.29 |
-| D: all ten explicitly configured Bash hooks, sequential | 206.47 / 241.67 | 208.72 / 240.15 | 206.71 / 221.31 |
+| D: six-hook steering/guard subset of an existing chain, sequential | 141.32 / 156.63 | 141.14 / 152.64 | 141.89 / 155.29 |
+| D: all ten Bash hooks of an existing chain, sequential | 206.47 / 241.67 | 208.72 / 240.15 | 206.71 / 221.31 |
 
 “Warm” here means filesystem/runtime caches are warm; every A and C sample still
 starts a new process. A still instantiates a new WASM module on every call. For B,
@@ -125,30 +123,22 @@ milliseconds” needs a concrete acceptance threshold: A is approximately 50–6
 B warm and C are comfortably below 10 ms, and B cold is approximately 53–90 ms in
 the observed samples. None of these numbers establishes an end-to-end host budget.
 
-### Baseline inventory discrepancy
+### Baseline composition
 
-There are **three**, not six, `/Users/mnorth/.claude/hooks/steer-*.sh` files in this
-snapshot. The user settings contain **ten** hooks under the explicit `Bash` matcher.
-To preserve a useful six-hook comparison without silently inventing six matching
-filenames, the six-hook subset is these actual scripts, in configured relative order:
+The baseline is a user-level chain of **ten** hooks under an explicit `Bash` matcher.
+The six-hook subset is the six scripts that steer or guard commands, in configured
+relative order: a deny rule for a bypass flag, three steering hooks (GitHub API
+access, `rm`, `find`), a deny rule for a search-tool execution flag, and a
+terminal-launch guard. Three of them call a shared Python command-word lexer on
+these samples; the GitHub steering hook uses a regex fast path, so these are not six
+Python parses. The ten-hook comparison adds four more scripts (a gitignore helper, a
+diff-review guard, a Cargo guard, and a GitHub write allowlist) in their actual
+configured positions. Each script gets the same complete payload on fresh stdin and
+runs as its own executable, preserving its shebang and PATH. The working directory
+is the spike directory; payload `cwd` remains `/tmp`. `TMPDIR` points inside the
+scratch directory. None of these samples enters a hook's mutation path.
 
-1. `deny-no-verify.sh`
-2. `steer-gh-api-to-toolsmith.sh`
-3. `steer-rm-to-safe-tools.sh`
-4. `deny-rg-exec.sh`
-5. `steer-find-to-rg.sh`
-6. `hc-run-agent-to-herdr-agent.sh`
-
-The last, `steer-rm`, and `steer-find` call the shared `command_words.py` lexer on
-these samples; `steer-gh-api` uses its regex fast path. These are not six Python
-parses. The ten-hook comparison additionally includes `ensure-gitignore-local.sh`,
-`hunk-guard.sh`, `rust-cargo-bash.sh`, and `gh-write-org-allowlist.py`, inserted in
-their actual configured positions. Each script gets the same complete payload on
-fresh stdin and runs as its own executable, preserving its shebang and PATH.
-The working directory is the spike directory; payload `cwd` remains `/tmp`.
-`TMPDIR` points inside scratch. None of these samples enters a hook's mutation path.
-
-The timing intentionally follows the requested **sequential** model. It excludes
+The timing intentionally follows a **sequential** model. It excludes
 matcherless/global, plugin, and project hooks, and is not a measurement of the
 host's actual scheduling, concurrent dispatch, or total installed hook overhead.
 
@@ -169,7 +159,7 @@ the instance in a module singleton. That reuse helps a daemon, not successive
 processes. Parsing crosses the package's syntax transport; traversal of returned
 records is local TypeScript.
 
-The supplied shim `go.mod` actually reads `module eslint-sh-shim`, `go 1.26.5`, and
+The sh-ast shim's `go.mod` actually reads `module eslint-sh-shim`, `go 1.26.5`, and
 `require mvdan.cc/sh/v3 v3.13.1`, with **no fork replacement**. Upstream v3.13.1
 was fetchable and was used directly. Local Go is 1.26.3, so the independent probe
 module declares that toolchain rather than copying the shim's higher minimum.
@@ -238,8 +228,8 @@ was checked for every script. An additional report audit checks all 39 percentil
 pairs against full-precision JSONL observations. These are probe tests, not product
 or live-host tests.
 
-Transport uses a relative Unix socket path `daemon.sock` inside scratch. A relative
-path avoids Unix socket pathname-length limits imposed by long worktree paths.
+Transport uses a relative Unix socket path `daemon.sock` inside the scratch directory. A relative
+path avoids Unix socket pathname-length limits imposed by long checkout paths.
 EOF terminates the request; the server keeps the receive half closed while sending
 one response and then closing the connection. Correct half-close handling matters:
 waiting for a newline or leaving the response connection open would measure a
@@ -271,9 +261,10 @@ synchronously; saturation and concurrent-client tail latency were not measured.
 No fully initialized snapshot, Codex trust dialog, Claude/Codex plugin installation,
 or model-visible nudge delivery was demonstrated.
 
-## Recommendation for the architecture lead
+## Stack options
 
-The trust-review premise below comes from **handoff §8**: changing a bundled hook
+The trust-review premise below comes from the host research in the
+[design notes](brainstorm-2026-11.md) (§8): changing a bundled hook
 script triggers Codex plugin trust review, while ordinary rule changes should ship
 as data. This spike did not exercise that UI or verify how it hashes binaries,
 imports, daemon payloads, or rule files. A stable launcher must not be treated as
@@ -284,57 +275,26 @@ proof that changing its executable dependencies avoids review.
 | A: per-call Node, including compile cache | Keeps sh-ast → sh-analysis and rule evaluation together in TypeScript; no second analysis implementation. | Stable compiled entrypoint plus data rules is the simplest packaging story. Engine/script updates still need review under the handoff premise; dependency scope must be verified. A compile cache does not change that boundary. | No service lifecycle or IPC failure surface. Probe catches malformed payloads and syntax; module/rule-load failures still depend on host error handling. Retain if a measured 50–60 ms engine budget is acceptable after adding real analysis/adapters. Compile cache is optional, not a demonstrated solution to startup cost. |
 | B: resident Node with Bash/`nc` or Go client | Keeps all shell analysis and policy in the same TypeScript implementation. Go client duplicates transport only. | A stable tiny hook client and data rules can reduce launcher churn, but daemon code/version changes are executable changes, not rule-data updates. Verify the host's actual trust treatment; do not use indirection to evade review. | Best measured path for retaining TypeScript with low warm latency: Go client about 3.5 ms. Costs a service and a roughly 57–73 ms cold median. Prefer evaluating the Go transport over Bash for bounded deadlines/validation, while explicitly budgeting lifecycle, identity, restart, and reload work. |
 | C: native Go | Reuses the same upstream parser lineage, but cannot directly reuse a TypeScript sh-analysis implementation. Canonicalization, wrappers, cwd/path semantics, and policy interpretation would need a Go implementation or generated/shared contracts with parity tests. Sharing AST syntax alone does not eliminate duplicated semantics. | A stable binary and data rules separate engine updates from rule edits conceptually. Binary-update trust behavior must be verified; a wrapper does not make changed native code “data.” | Lowest measured process cost, about 3.2 ms, and no daemon lifecycle. Strong latency/headroom option if analysis duplication is acceptable. Define neutral behavior for missing rules, parser/internal errors, and stdout before treating the probe as robust. |
-| D: existing sequential hooks | Already mixes Bash, regex, and a separate Python lexer; continuing it does not establish one TypeScript analysis implementation. | Multiple mutable scripts mean multiple executable changes to review if packaged for Codex; these were user-level Claude hooks, not a tested Codex plugin. | Remains the measured baseline, with substantially higher overhead and inconsistent per-hook error policies. Its successful no-match path is not evidence of uniform fail-open behavior. |
+| D: existing sequential hooks | Already mixes Bash, regex, and a separate Python lexer; continuing it does not establish one TypeScript analysis implementation. | Multiple mutable scripts mean multiple executable changes to review if packaged for Codex; these were user-level Claude Code hooks, not a tested Codex plugin. | Remains the measured baseline, with substantially higher overhead and inconsistent per-hook error policies. Its successful no-match path is not evidence of uniform fail-open behavior. |
 
 Bring **A, B with Go transport, and C** to the stack decision with an explicit
 per-invocation and cold-start budget. B and C have similar warm latency here; their
 decisive difference is preserving TypeScript analysis versus avoiding a service.
 A buys operational simplicity at roughly 50 ms of startup-inclusive cost. Before
-choosing, the architecture lead should weigh actual sh-analysis semantics and
+choosing, weigh actual sh-analysis semantics and
 Codex trust behavior against those costs, then repeat the selected steel thread
 with real host adapters, rule reloads, lifecycle faults, and the intended analysis.
 **No final stack is selected by this report.**
 
-## Local receipts and reproduction
+## Probe sources and reproduction
 
-All probes, dependencies, raw samples, and logs remain under ignored
-`scratch/latency-spike/`; `scratch/` was already in the tracked `.gitignore`.
-Only this report is intended for the commit. No product source or host configuration
-was changed, and no sample shell command was executed.
-
-Files include `core.ts`, `hook.ts`, `daemon.ts`, `native.go`, `client.go`,
-`runner.go`, `contract.test.ts`, `transport.test.ts`, `rules.json`, `fixtures.json`,
-`red.txt`, `transport-red.txt`, `final-tests.txt`, `results.jsonl`, `summary.txt`,
-`sweep.txt`, `sweep-time.txt`, and `snapshot-error.txt`. Scratch sources are deliberately
-uncommitted, so these commands depend on this retained local worktree:
-
-```sh
-cd scratch/latency-spike
-./node_modules/.bin/tsc
-env GOTOOLCHAIN=local GOPATH="$PWD/go-path" GOCACHE="$PWD/go-cache" \
-  GOTMPDIR="$PWD" CGO_ENABLED=0 \
-  go build -mod=mod -trimpath -ldflags='-s -w' -o native native.go
-env GOTOOLCHAIN=local GOPATH="$PWD/go-path" GOCACHE="$PWD/go-cache" \
-  GOTMPDIR="$PWD" CGO_ENABLED=0 \
-  go build -trimpath -ldflags='-s -w' -o client client.go
-env GOTOOLCHAIN=local GOPATH="$PWD/go-path" GOCACHE="$PWD/go-cache" \
-  GOTMPDIR="$PWD" CGO_ENABLED=0 \
-  go build -trimpath -ldflags='-s -w' -o runner runner.go
-env SPIKE_NODE=/Users/mnorth/.nodenv/versions/24.14.0/bin/node \
-  /Users/mnorth/.nodenv/versions/24.14.0/bin/node \
-  --test out/contract.test.js out/transport.test.js
-env SPIKE_NODE=/Users/mnorth/.nodenv/versions/24.14.0/bin/node \
-  /usr/bin/time -l ./runner > sweep.txt 2> sweep-time.txt
-```
-
-SHA-256 receipts for the measured artifacts:
-
-```text
-results.jsonl  f12ea2a9c18df740df89db8c9d150bc0953f9b4bf42cac88c6687a2415011504
-runner.go      44683b5b105e65cb42bf6b3b70450d99c7a3cd2300ca1f93c0e83f72bb139aa4
-core.ts        cde2f2aa752f7576b9b78c839baea4c657d6151be36e50897ddc5267cc966933
-native.go      e1f9a293a372c6d348e46f232290069ddfdd3331b60747476a620686faf80f63
-client.go      44372c504fa1c8e010f3570a46bf02226565052874365811424b88703e42cf20
-sh-ast.wasm    e72e5dd7d80e4dabfa44035330440389aac64ebbd8d0b2d18969b49b51bd33bc
-rules.json     9d0adf93f09150577d209525ee6b295abbaa5df312dfec3db6332d5d6f008814
-```
+The probes, raw samples, and logs were kept outside the repository; this report is the
+retained record. The probes comprised a TypeScript core (`core`), a one-shot hook
+entrypoint, a daemon, a native Go engine, a Go socket client, a Go measurement runner,
+contract and transport tests, the ten-rule JSON file, and the three command fixtures
+described above. Go binaries were built with `CGO_ENABLED=0`, `-trimpath`, and
+`-ldflags='-s -w'`, with `GOTOOLCHAIN=local` and Go caches and temporary directories
+inside the scratch directory. The probes were run under Node 24.14.0, using a real Node
+executable rather than a version-manager shim, and the full sweep ran under
+`/usr/bin/time -l`. Repeat the measurement with the selected stack before setting a
+release latency gate.

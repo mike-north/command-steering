@@ -334,7 +334,7 @@ await test("pnpm check rejects an implicit any in its maintained test helper", a
   });
 });
 
-/** The shared map is owner-ratified content; local formatting is not a permitted variant. */
+/** The shared map is ratified shared content; local formatting is not a permitted variant. */
 const ecosystemMapHash =
   "fa56cde52a39b762c76bcff9707f7a9cda5274fa5cdff6a953909418648ec144";
 
