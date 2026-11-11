@@ -9,3 +9,6 @@ scratch/
 # Package build output and API Extractor intermediates are reproducible.
 packages/*/dist/
 packages/*/temp/
+
+# Claude Code local configuration (auto-added)
+.claude/*.local.*

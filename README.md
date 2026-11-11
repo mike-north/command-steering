@@ -11,8 +11,8 @@ hostile agent.
 ## Status
 
 Pre-release, at the design stage. There is no package to install yet, and no CLI or API. What exists
-today is the draft design in [`docs/`](./docs) and the repository tooling. Releases stay in the 0.x
-series until the project's release check is lifted.
+today is the draft design in [`docs/`](./docs) and the repository tooling. Versions stay in the 0.x
+series until the package contracts are declared stable.
 
 ## What it will provide
 
