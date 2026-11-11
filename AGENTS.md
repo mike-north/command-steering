@@ -1,3 +1,15 @@
+# Contributor and coding-agent instructions
+
+These rules apply to everyone who changes or reviews this repository: maintainers, outside
+contributors, and coding agents. See [README.md](README.md) for an overview and
+[SECURITY.md](SECURITY.md) for vulnerability reports.
+
+command-steering steers the shell commands an AI coding agent is about to run, on syntax alone:
+it nudges, rewrites, or denies, and points the agent toward a better next action. It is
+guardrails for cooperative agents, not a sandbox or permission system. Its responsibilities and
+boundaries are defined in the ecosystem map below; read it, and the design documents in
+[docs/](docs/), before implementing or reviewing a change.
+
 <!-- ecosystem-map:begin -->
 # Ecosystem map
 
@@ -209,3 +221,30 @@ with a tool in toolfab's sense.
 - proposal, approval, pin, revocation: a pull request on the toolbox, its merge, the merge commit recorded in the registry, and a revert.
 - judge: the human. No layer decides; layers inform. allw is the optional primitive that puts the question in front of the judge with richer answers than yes or no.
 <!-- ecosystem-map:end -->
+
+## Responsibilities in practice
+
+- This repository owns invocation-time steering: the rule schema (predicate and action), the
+  engine, host adapters, the daemon and shell shim, and decision logs. It does not parse shell,
+  resolve words or commands, build or approve tools, or decide what a command means. Those
+  belong to other layers (see the map above).
+- Where a token, word, quoted string, or heredoc body begins and ends is the parser's answer.
+  Read it from sh-ast nodes and positions; never recompute it by scanning command text in
+  TypeScript. Code that resolves words or enumerates commands itself, instead of using
+  sh-analysis, is in the wrong layer.
+- A pull request names the layer that owns its behavior change. Reviewers flag misplaced
+  responsibilities even when the tests pass. An existing API, issue criterion, or test does not
+  override the accepted boundary; surface the conflict instead of rewriting design intent to
+  justify an implementation.
+
+## Project requirements
+
+- **No compatibility layers before the first usable version.** No consumers exist yet, so add no
+  compatibility shims, re-exports, aliases, or deprecation paths. Make breaking changes cleanly
+  and update consumers in the same change.
+- **Every package stays in the 0.x series** until its contracts are declared stable. Package
+  versions, changesets, and release checks enforce this, and there is no override.
+- **Document durable intent in code comments:** what each module, type, and function represents,
+  its responsibilities, boundaries, and invariants. Keep task progress and status out of comments.
+- **Tests state the expected behavior, not the current output.** Derive expectations from the
+  documented intent, and do not use captured program output as the oracle.

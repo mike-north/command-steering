@@ -16,9 +16,9 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-/** Every failure must explain the owner's authority and the absence of a bypass. */
+/** Every failure must explain the 0.x rule and the absence of a bypass. */
 const policy =
-  /stays in the 0\.x series until the owner declares the shape stable.*no override flag/is;
+  /stays in the 0\.x series until the package contracts are declared stable.*no override flag/is;
 const gate = resolve("scripts/check-release.ts");
 const config = await readFile(".changeset/config.json", "utf8");
 
@@ -71,10 +71,10 @@ function git(root: string, args: readonly string[]): string {
       encoding: "utf8",
       env: {
         ...process.env,
-        GIT_AUTHOR_NAME: "Mike North",
-        GIT_AUTHOR_EMAIL: "michael.l.north@gmail.com",
-        GIT_COMMITTER_NAME: "Mike North",
-        GIT_COMMITTER_EMAIL: "michael.l.north@gmail.com",
+        GIT_AUTHOR_NAME: "Fixture Author",
+        GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+        GIT_COMMITTER_NAME: "Fixture Author",
+        GIT_COMMITTER_EMAIL: "fixture@example.invalid",
       },
     },
   );
@@ -180,7 +180,7 @@ await test("G2 checks publishable manifests outside workspace globs", async () =
   });
 });
 
-/** Publication eligibility never grants an exception to the owner's version boundary. */
+/** Publication eligibility never grants an exception to the project's version boundary. */
 const manifestLocations: readonly string[] = [
   "package.json",
   "packages/example/package.json",

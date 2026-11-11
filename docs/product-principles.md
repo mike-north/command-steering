@@ -39,7 +39,7 @@ A justified retry removes only the named steering objection; it neither grants h
 
 ### Ownership and boundaries
 
-The [original brainstorm](reference/brainstorm-2026-11.md) supplies exploration and host research, not a specification; the fenced [ecosystem map](../AGENTS.md#ecosystem-map), TypeScript architecture, and journey-first planning decisions govern where it differs.
+The [design notes](reference/brainstorm-2026-11.md) supply exploration and host research, not a specification; the fenced [ecosystem map](../AGENTS.md#ecosystem-map), TypeScript architecture, and journey-first planning decisions govern where it differs.
 
 See the fenced [ecosystem map](../AGENTS.md#ecosystem-map) for ownership and contribution boundaries. The engine, rule schema, outcome corpus, and plugin packaging are versioned and tested together. Rule instances are data with stable identities and independently expressed matchers and actions; changing advice must not require editing a hook script. Data must not disguise executable updates or evade host trust review.
 
@@ -47,7 +47,7 @@ Steering supplies actionable denials and a readable record of decisions; it does
 
 Preserve unknown analysis facts as unknown. A word in prose is not a command site; executable substitutions within shell input need their own analysis.
 
-Every package stays in the 0.x series until the owner alone declares its shape stable. No consumers exist yet: add no compatibility shims, re-exports, or deprecation periods. Make breaking changes cleanly and update consumers together.
+Every package stays in the 0.x series until its contracts are declared stable, with no override. No consumers exist yet: add no compatibility shims, re-exports, or deprecation periods. Make breaking changes cleanly and update consumers together.
 
 ### Runtime architecture
 

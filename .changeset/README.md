@@ -1,6 +1,6 @@
 # Versioning and changelogs
 
-This project stays in the 0.x series until the owner declares the shape stable.
+This project stays in the 0.x series until the package contracts are declared stable.
 There is no override flag. Breaking changes are expected during 0.x development;
 use a `minor` changeset for them, and `patch` for fixes. Do not add compatibility
 shims or deprecation paths.
