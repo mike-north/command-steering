@@ -1,77 +1,91 @@
 # command-steering
 
-Steers AI coding agents away from risky or wasteful shell commands and toward better ones,
-at the moment the agent is about to run them. Runs as a PreToolUse hook for Claude Code and
-Codex. Guardrails for cooperative agents, not a sandbox.
+Deterministic, invocation-time steering of an AI coding agent's shell commands toward preferred
+tools, decided on syntax alone. When an agent is about to run a command, command-steering can advise,
+ask for a canonical form, or stop the attempt with a useful next step.
 
-Project documentation lives in `docs/`. Start with `docs/product-principles.md`.
+It is a guardrail for cooperative agents. It is not a sandbox and not a permission system: the host's
+own permissions still apply to every command it lets through, and it makes no attempt to contain a
+hostile agent.
 
-## TypeScript tooling
+## Status
 
-Use Node 24 and the pinned pnpm version. Run `pnpm build`, `pnpm check`, and
-`pnpm test` before committing. `pnpm check:lint-ts` runs strict type-aware ESLint
-for all `.ts`, `.tsx`, `.mts`, and `.cts` sources; every source must belong to its
-nearest tsconfig. Extend the root tsconfig for workspace packages, keeping
-`strict` and `noImplicitAny` enabled. Suppressions require a description on the
-same directive and must be used. An `any` exception is permitted only on the
-specific line with a reason why that type is appropriate; prefer `unknown` and
-runtime narrowing.
+Pre-release, at the design stage. There is no package to install yet, and no CLI or API. What exists
+today is the draft design in [`docs/`](./docs) and the repository tooling. Releases stay in the 0.x
+series until the project's release check is lifted.
 
-`pnpm check:syncpack` runs `syncpack lint` across the root and `packages/*`.
-It aligns dependencies without prescribing a different semver range style.
-`pnpm check:knip` checks unused code and dependencies.
+## What it will provide
 
-## Release gates
+- **Rules.** A rule is a predicate plus an action. The predicate is a CEL expression, authored
+  type-safely with [celscript](https://github.com/mike-north/celscript), that matches the shape of a
+  command. The action is the response: a nudge, a canonical form to resubmit, a block with a way out,
+  or a hard deny. Rules are data, and other tools can register their own in the same format.
+- **An engine and host adapters.** The engine canonicalizes the command it sees using sh-ast and
+  sh-analysis, evaluates the rules, and returns advice the agent can act on. Adapters carry that to
+  each host's hook mechanism.
+- **A daemon and shell shim.** A resident Node daemon keeps the parser warm, and a thin shell hook
+  reaches it over a Unix socket, so interception stays fast.
+- **Decision logs.** A readable record of what was steered and why, for tuning rules.
+- **Optional human answers.** An "ask" action can be delivered through
+  [allw](https://github.com/mike-north/allw), so a person can answer with more than yes or no.
+  Steering works without allw, and works best with it.
 
-Every package, including the private root, must have a valid 0.x SemVer version.
-`pnpm check:changesets` rejects major declarations in changeset frontmatter;
-empty changesets from `changeset add --empty` and major mentions in prose are valid.
-`pnpm check:versions` checks current manifests and uses the same Changesets
-planning APIs as the installed CLI for projected versions, including dependency,
-fixed-group, and prerelease behavior. It validates the current snapshot without
-requiring Git history or changed-package release eligibility. An empty next plan
-is valid, including after Version Packages consumes the changesets. There is no
-override for the 0.x boundary.
+command-steering looks at what a command looks like, never at what it means. It does not build,
+vet or approve tools, and it does not judge secrets, network reach or file effects.
 
-The root `tsconfig.json` covers the maintained tests and helpers under `scripts/`.
-The tooling regression suite injects an implicit parameter type into an isolated
-copy of a real test helper, requires `pnpm check` to report TS7006, and verifies
-that restoring the type restores a passing check.
+## Supported hosts
 
-## Future package API reports and documentation
+The [integration guide](./docs/integration-guide.md) describes setup for:
 
-This private workspace root contains only development scripts and has no
-programmatic API to document. There are currently no workspace packages. Each
-future package with any programmatic API must extend `../../api-extractor-base.json`
-in its `api-extractor.json`. A package exposing only a CLI or plugin manifest is
-exempt and must state that exemption in its own README.
+- Claude Code CLI
+- Claude Desktop and Cowork
+- Codex CLI
+- Codex desktop
+- Claude Code and Codex IDE extensions
 
-For an API package, emit declarations to `dist/index.d.ts` (override
-`mainEntryPointFilePath` if necessary), and keep
-`api-extractor.json` next to its `tsconfig.json` so the default project-folder
-lookup selects the package.
-The base config enables a committed `api-report/<unscopedPackageName>.api.md`
-and a generated `temp/<unscopedPackageName>.api.json` model. Add these scripts
-in the package, alongside its `build`, `check`, and `test` scripts:
+The guide marks which parts of each host are still unverified.
 
-```json
-{
-  "check:api-report": "api-extractor run",
-  "fix:api-report": "api-extractor run --local",
-  "build:docs": "api-extractor run && api-documenter markdown -i temp -o ../../docs/api/<unscopedPackageName>"
-}
+## Where it fits
+
+command-steering is one layer of a small ecosystem in which each layer owns one concern:
+
+| Layer                                          | Owns                                                                                               |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [sh-ast](https://github.com/mike-north/sh-ast) | Shell syntax: a typed syntax tree, positions, traversal and printing.                              |
+| sh-analysis                                    | Facts about shell text: word resolution, command sites, wrapper chains, with explicit uncertainty. |
+| eslint-sh                                      | Lint policy for shell files on disk.                                                               |
+| **command-steering**                           | Invocation-time steering of an agent's shell commands, on syntax alone.                            |
+| toolprep                                       | Assessment and readiness of executables a host will run.                                           |
+| toolfab                                        | The lifecycle of agent-proposed tools; it registers rules with command-steering.                   |
+
+Predicates are authored with [celscript](https://github.com/mike-north/celscript), and the optional
+"ask" uses [allw](https://github.com/mike-north/allw). The full responsibilities, boundaries and
+glossary are in the ecosystem map in [AGENTS.md](./AGENTS.md).
+
+## Documentation
+
+- [Product principles](./docs/product-principles.md): what command-steering is for and the
+  decisions behind it.
+- [Integration guide](./docs/integration-guide.md): the intended end-to-end experience, per host.
+- [Tooling](./docs/tooling.md): how the repository's build, checks and release gates work.
+- [AGENTS.md](./AGENTS.md): repository instructions and the ecosystem map.
+- [CONTRIBUTING.md](./CONTRIBUTING.md): how to propose and land a change.
+- [SECURITY.md](./SECURITY.md): how to report a vulnerability.
+
+The drafts describe intended contracts, not available behavior.
+
+## Building and checking
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+pnpm build
+pnpm check
+pnpm test
 ```
 
-Replace `<unscopedPackageName>` in the documenter command with the package's
-actual unscoped name. The root supplies the pinned Extractor and Documenter CLIs.
-Mark exported symbols with TSDoc release tags and document their intent. Include
-`check:api-report` in the package's `check` script. Build declarations before
-running the report check. To accept an intentional surface change, run the
-package's `fix:api-report`, review the diff, then regenerate its markdown docs
-with `build:docs`. Commit both the report and `docs/api/<unscopedPackageName>/`.
+Requirements and details are in [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-CI runs `pnpm build` before `pnpm check:api-report`, which recursively invokes
-package report checks in validation mode (without `--local`). Report drift fails
-CI. `pnpm build:docs` recursively regenerates markdown for packages that provide
-the script; it is deliberately separate from validation. No package or API docs
-are generated until an API surface exists.
+## License
+
+[MIT](./LICENSE)

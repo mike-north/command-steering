@@ -22,7 +22,7 @@
     "build": "pnpm -r --if-present build",
     "build:docs": "pnpm -r --if-present build:docs",
     "check:lint-ts": "eslint . --max-warnings 0",
-    "check:format": "prettier --check package.json tsconfig.json pnpm-workspace.yaml .changeset .github scripts eslint.config.ts .syncpackrc.json knip.json api-extractor-base.json README.md CLAUDE.md",
+    "check:format": "prettier --check package.json tsconfig.json pnpm-workspace.yaml .changeset .github scripts eslint.config.ts .syncpackrc.json knip.json api-extractor-base.json README.md CONTRIBUTING.md docs/tooling.md CLAUDE.md",
     "check:knip": "knip",
     "check:syncpack": "syncpack lint",
     "check:api-report": "pnpm -r --if-present check:api-report",
