@@ -6,7 +6,7 @@ design notes, not a specification: where they differ from the
 those govern. Items marked decided were settled during this exploration; items marked open were not.
 
 ## 1. What this is
-Command steering is a plugin for AI coding agents (Claude Code and Codex hosts only) that intercepts shell commands before they run and redirects agents toward better patterns. Responses range from soft suggestions to hard blocks or rewrites.
+Command steering is a plugin for AI coding agents (Claude and Codex hosts only) that intercepts shell commands before they run and redirects agents toward better patterns. Responses range from soft suggestions to hard blocks or rewrites.
 Core premise (decided): agents share the user's environment; there is always a way around any rule. Goal is to prevent/mitigate accidents by well-meaning agents, not contain adversaries. Depends on agents being receptive. Cheap check catching the literal obvious form is the right tradeoff.
 Non-goals: not a sandbox/security boundary; not chasing obfuscated forms (eval, encoded) — opaque execution gets steering feedback not analysis; ecosystem boundaries follow the fenced [ecosystem map](../../AGENTS.md#ecosystem-map); not resolving rule precedence across config layers until step 6.
 Design principle: Every block points somewhere (better tool, justification path, propose-narrow-tool path, or stop-and-ask-human).
