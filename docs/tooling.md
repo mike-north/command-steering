@@ -5,7 +5,7 @@ How the repository's build, checks and release gates work. For the contributor w
 
 ## TypeScript tooling
 
-Use Node 24 and the pinned pnpm version. Run `pnpm build`, `pnpm check`, and `pnpm test` before
+Use Node.js 24 or later and the pinned pnpm version. Run `pnpm build`, `pnpm check`, and `pnpm test` before
 committing. `pnpm check:lint-ts` runs strict type-aware ESLint for all `.ts`, `.tsx`, `.mts`, and
 `.cts` sources; every source must belong to its nearest tsconfig. Extend the root tsconfig for
 workspace packages, keeping `strict` and `noImplicitAny` enabled. Suppressions require a description
@@ -57,6 +57,15 @@ tags and document their intent. Include `check:api-report` in the package's `che
 declarations before running the report check. To accept an intentional surface change, run the
 package's `fix:api-report`, review the diff, then regenerate its markdown docs with `build:docs`.
 Commit both the report and `docs/api/<unscopedPackageName>/`.
+
+Packages are published unscoped, or under a project organization scope.
+
+`pnpm -r --if-present` skips a package that defines no `check:api-report` script, so
+`pnpm check:api-report` first runs `scripts/check-api-coverage.ts`. It fails for any workspace package
+that declares `main`, `module`, `browser`, `exports`, `types`, `typings` or `typesVersions` but lacks
+an `api-extractor.json` extending the shared base or a `check:api-report` script running
+`api-extractor run` without `--local`. A package that declares none of those fields (CLI- or
+plugin-only) is exempt.
 
 CI runs `pnpm build` before `pnpm check:api-report`, which recursively invokes package report checks
 in validation mode (without `--local`). Report drift fails CI. `pnpm build:docs` recursively
