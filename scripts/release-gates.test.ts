@@ -20,7 +20,18 @@ import { fileURLToPath } from "node:url";
 const policy =
   /stays in the 0\.x series until the package contracts are declared stable.*no override flag/is;
 const gate = resolve("scripts/check-release.ts");
-const config = await readFile(".changeset/config.json", "utf8");
+/**
+ * The repository's Changesets config with the local changelog generator. The release gates concern
+ * versions, and the GitHub generator would need network access and a token at `changeset version`.
+ */
+const repositoryConfig: unknown = JSON.parse(
+  await readFile(".changeset/config.json", "utf8"),
+);
+assert.ok(typeof repositoryConfig === "object" && repositoryConfig !== null);
+const config = JSON.stringify({
+  ...repositoryConfig,
+  changelog: "@changesets/cli/changelog",
+});
 
 /** Isolate fixture writes inside this worktree and remove them even on failure. */
 async function fixture(

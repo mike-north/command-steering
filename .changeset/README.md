@@ -9,11 +9,11 @@ Run `pnpm exec changeset` to record package changes. Tooling-only changes do not
 need a changeset. The private root is not published or versioned by Changesets;
 its manifest must still have a valid 0.x version, just like every other package.
 
-Run `pnpm version:packages` to validate pending releases, apply `changeset version`
+Run `pnpm version-packages` to validate pending releases, apply `changeset version`
 to update package versions and generate `CHANGELOG.md` files, then validate again.
-This command does not publish or tag. There is currently no publishing workflow.
-Any future release workflow must run `pnpm check:release` after versioning and
-immediately before any publish or tag step, with failure stopping the job.
+The command does not publish or tag; the release workflow does that after the
+"Version Packages" pull request merges (see `docs/tooling.md`), and it runs
+`pnpm check:release` before versioning and publishing, with failure stopping the job.
 
 CI runs `pnpm check:changesets` (G1) and `pnpm check:versions` (G2) on every pull
 request and push to `main`. G1 rejects `major` bumps anywhere under `.changeset/`.
