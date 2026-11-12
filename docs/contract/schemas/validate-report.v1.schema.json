@@ -3,10 +3,21 @@
   "title": "command-steering validate report, version 1",
   "description": "The output of command-steering validate --json. See docs/contract/registration.md#the-validate-command. Readiness and mode are informational: they never change a file's status or the exit code.",
   "type": "object",
-  "required": ["reportVersion", "engine", "files", "summary"],
+  "required": ["reportVersion", "engine", "scopes", "files", "summary"],
   "additionalProperties": false,
   "properties": {
     "reportVersion": { "const": 1 },
+    "scopes": {
+      "description": "Each scope's root directory as located from the current directory; null for a project or local scope when there is no project root.",
+      "type": "object",
+      "required": ["user", "project", "local"],
+      "additionalProperties": false,
+      "properties": {
+        "user": { "type": "string", "minLength": 1 },
+        "project": { "type": ["string", "null"] },
+        "local": { "type": ["string", "null"] }
+      }
+    },
     "engine": {
       "type": "object",
       "required": [
@@ -53,6 +64,8 @@
         "status",
         "rule",
         "anchors",
+        "cost",
+        "readsCommands",
         "mode",
         "findings",
         "readiness"
@@ -82,6 +95,15 @@
               "value": { "type": "string", "minLength": 1 }
             }
           }
+        },
+        "cost": {
+          "description": "The predicate's estimated cost (docs/contract/matching.md#cost); null when the predicate could not be estimated or for a settings file.",
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "readsCommands": {
+          "description": "Whether the predicate reads commands or uncertainties; null when unknown or for a settings file.",
+          "type": ["boolean", "null"]
         },
         "mode": {
           "description": "The rule's effective mode and what sets it; null for a settings file.",

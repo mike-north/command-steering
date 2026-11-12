@@ -18,13 +18,17 @@ Records are append-only JSON Lines, one record per line. Each line validates aga
 - The directory is created with mode `0700` and files with mode `0600`.
 - A line is at most 16 KiB. When a record would be longer, its `command.shape` argument lists are
   cut and `command.truncated` is `true`.
+- Each record is written with a single `write` call on a file opened with `O_APPEND`, so records
+  from the daemon and from a cold engine process never interleave within a line.
+- A reader skips a line that is not valid JSON or does not validate, the same way it skips a line
+  whose `recordVersion` it does not know.
 
 ## Which decisions are recorded
 
 A decision is recorded when any of these holds:
 
 - a rule matched, in any mode;
-- a rule was skipped because it was not ready, raised an error or timed out;
+- a rule was not ready or [unchecked](evaluation.md#unchecked-rules);
 - a shadow rule was a candidate, whether or not it matched;
 - the input carried a justification marker;
 - the input could not be analyzed.
@@ -113,24 +117,24 @@ Digests are shortened with `…` in the examples on this page; a record carries 
 | `command.digest` | An HMAC-SHA-256 of the exact input text, keyed with a random key created once per installation and stored beside the records with mode `0600`. Equal commands get equal digests on one machine, so repeats can be counted without storing the text, and the text cannot be recovered by guessing without the key. |
 | `command.shape`  | The command's [shape](#shape), or `null` when `analysis` is not `"ok"`.                                                                                                                                                                                                                                           |
 | `command.text`   | The exact input text when [full text](#settings) is turned on; otherwise `null`.                                                                                                                                                                                                                                  |
-| `analysis`       | `"ok"`, `"parse-error"`, `"analysis-error"` or `"too-large"`. Anything but `"ok"` means no rule was evaluated.                                                                                                                                                                                                    |
+| `analysis`       | `"ok"`, `"parse-error"` or `"analysis-error"`. Anything but `"ok"` means no rule was evaluated, and the verdict is the one [unanalyzable input](evaluation.md#unanalyzable-input) gets.                                                                                                                           |
 | `verdict`        | The decision's verdict, from `enforce` rules only.                                                                                                                                                                                                                                                                |
 | `shadowVerdict`  | The verdict the decision would have had with every shadow rule enforced. Equal to `verdict` when no shadow rule was a candidate.                                                                                                                                                                                  |
 | `rules`          | One entry per rule that was a candidate for at least one site, or was disabled while its anchors matched (below).                                                                                                                                                                                                 |
-| `justifications` | One entry per marker: `rule`, `reason` (at most 500 characters) and `status`, `"applied"` or `"ignored"`.                                                                                                                                                                                                         |
+| `justifications` | One entry per marker: `rule`, `status` (`"applied"` or `"ignored"`), `reasonLength` (in characters), `reasonDigest` (an HMAC-SHA-256 keyed like `command.digest`), and `reason`, the text, only when [full text](#settings) is on and otherwise `null`. See [shape](#shape).                                      |
 | `proposed`       | When a suggestion or replacement was offered: `rule`, `kind` (`"suggestion"` or `"replacement"`), its `shape`, and `text` when full text is on. Otherwise `null`.                                                                                                                                                 |
 | `timing`         | Total engine time and the time spent evaluating predicates, in milliseconds.                                                                                                                                                                                                                                      |
 
 Each `rules` entry has the rule's `name`, `scope`, effective `mode` and `file` digest, and:
 
-| Field       | Meaning                                                                                                                                                                                            |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `outcome`   | `"matched"`, `"not-matched"`, `"justified"`, `"not-ready"`, `"no-exit"` (a block whose exits all fell away), `"error"`, `"timeout"`, `"not-evaluated"` (the budget ran out first) or `"disabled"`. |
-| `verdict`   | The verdict the rule contributed, or would have contributed in shadow mode; `null` when it contributed none.                                                                                       |
-| `shown`     | Whether the agent saw this rule's message.                                                                                                                                                         |
-| `sites`     | The indexes of the sites the predicate was true for.                                                                                                                                               |
-| `readiness` | For a rule with `requires`: each required file's `name` and [state](readiness.md#states).                                                                                                          |
-| `error`     | For `"error"`: the evaluator's error class, never the message, which can quote command words. Otherwise `null`.                                                                                    |
+| Field       | Meaning                                                                                                                                                                                                                                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome`   | `"matched"`, `"not-matched"`, `"justified"`, `"not-ready"`, `"disabled"`, or one of the [unchecked](evaluation.md#unchecked-rules) causes: `"truncated"`, `"error"`, `"timeout"` or `"not-evaluated"`. When a rule matched some sites and was unchecked for others, `"matched"`. |
+| `verdict`   | The verdict the rule contributed, or would have contributed in shadow mode; `null` when it contributed none. For an unchecked rule, the verdict the unchecked policy gave it.                                                                                                    |
+| `shown`     | Whether the agent saw this rule's message.                                                                                                                                                                                                                                       |
+| `sites`     | The indexes of the sites the predicate was true for, or, for an unchecked outcome, the sites the rule was unchecked for.                                                                                                                                                         |
+| `readiness` | For a rule with `requires`: each required file's `name` and [state](readiness.md#states).                                                                                                                                                                                        |
+| `error`     | For `"error"`: the evaluator's error class, never the message, which can quote command words. Otherwise `null`.                                                                                                                                                                  |
 
 ## Shadow decisions
 
@@ -167,6 +171,12 @@ from the [rule context](rule-context.md), never from the raw text:
 A word is kept only if it is option vocabulary or a rule already names it: a rule's literal is
 part of the rule file, not something the command revealed. A non-static word is never printed,
 including the name of the variable it expands.
+
+**Justification reasons** are free text the agent writes, and they often quote the targets and
+values the command uses. **Proposed default:** under `command: "shape"` a justification is
+recorded with its rule, status, `reasonLength` and `reasonDigest`, and `reason: null`. The text is
+recorded only under `command: "full"`. The digest lets repeated reasons be counted without storing
+them.
 
 | Command                                                           | Rules that were candidates  | `command` and `args`                                                 |
 | ----------------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------- |

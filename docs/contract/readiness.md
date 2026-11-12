@@ -53,12 +53,12 @@ depend on the registrant's format.
 
 The engine keeps one state per required file:
 
-| State        | Meaning                                                                                                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `verified`   | The file exists and its content hash equals the recorded `sha256`, established within the freshness window.                          |
-| `missing`    | The file does not exist.                                                                                                             |
-| `changed`    | The file exists and its content hash differs from the recorded `sha256`.                                                             |
-| `unverified` | Readiness could not be established: the file is unreadable, larger than the hashing limit, or the check failed or ran out of budget. |
+| State        | Meaning                                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `verified`   | The file exists and its content hash equals the recorded `sha256`, established within the freshness window.                      |
+| `missing`    | The file does not exist.                                                                                                         |
+| `changed`    | The file exists and its content hash differs from the recorded `sha256`.                                                         |
+| `unverified` | Readiness could not be established: the file is unreadable, larger than the hashing limit, or the check failed or was cut short. |
 
 A rule is ready only when its registry, if named, and every required tool are `verified`. Any other
 state makes the rule contribute nothing for this decision. A proven failure (`missing`, `changed`)
@@ -77,7 +77,8 @@ is recorded as such, never flattened into `unverified`.
 
 A file is hashed at most once per decision, however many rules require it. Readiness checks run
 inside the [engine budget](evaluation.md#deadline); a check the budget cuts short leaves the file
-`unverified`. The engine's [rule cache](matching.md#rule-cache) detects changed rule files the same
+`unverified`, and the rule is then [unchecked](evaluation.md#unchecked-rules) (`not-evaluated`),
+not "not ready", because a large command can spend the budget. The engine's [rule cache](matching.md#rule-cache) detects changed rule files the same
 way, by `stat` first and content hash second.
 
 ## The accepted window

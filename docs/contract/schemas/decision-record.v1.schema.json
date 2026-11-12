@@ -112,7 +112,7 @@
             "not-matched",
             "justified",
             "not-ready",
-            "no-exit",
+            "truncated",
             "error",
             "timeout",
             "not-evaluated",
@@ -211,7 +211,7 @@
           }
         },
         "analysis": {
-          "enum": ["ok", "parse-error", "analysis-error", "too-large"]
+          "enum": ["ok", "parse-error", "analysis-error"]
         },
         "verdict": { "$ref": "#/$defs/verdict" },
         "shadowVerdict": { "$ref": "#/$defs/verdict" },
@@ -220,12 +220,27 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["rule", "reason", "status"],
+            "required": [
+              "rule",
+              "status",
+              "reasonLength",
+              "reasonDigest",
+              "reason"
+            ],
             "additionalProperties": false,
             "properties": {
               "rule": { "$ref": "#/$defs/ruleName" },
-              "reason": { "type": "string", "maxLength": 500 },
-              "status": { "enum": ["applied", "ignored"] }
+              "status": { "enum": ["applied", "ignored"] },
+              "reasonLength": { "type": "integer", "minimum": 0 },
+              "reasonDigest": {
+                "type": "string",
+                "pattern": "^hmac-sha256:[0-9a-f]{64}$"
+              },
+              "reason": {
+                "description": "The reason text, only when full-text recording is on.",
+                "type": ["string", "null"],
+                "maxLength": 500
+              }
             }
           }
         },

@@ -5,15 +5,17 @@ How one decision is made, from the command the host reports to the response the 
 ## Pipeline
 
 1. **Parse and analyze.** Build the [rule context](rule-context.md) from sh-ast and sh-analysis.
+   An input that can't be analyzed is handled as [unanalyzable input](#unanalyzable-input).
 2. **Read justification markers** from the leading comments ([justification](#justification)).
 3. **Select candidates.** For each command site, the candidate rules are the loaded rules not in
    `disabled` [mode](scopes.md#rule-modes) whose [anchors](registration.md#anchoring) include the
    site's command name, its full effective command, one of its wrappers, or the reason its
    effective command is unknown.
-4. **Evaluate predicates**, once per candidate rule per site, in verdict order: deny rules first,
-   then block, rewrite and nudge. A rule matches the input when its predicate is true for at least
-   one site. Each evaluation runs in a worker with a deadline
-   ([isolation](matching.md#isolation-and-deadline)).
+4. **Evaluate predicates**, once per candidate rule per site, in verdict order: deny rules over
+   every site first, then block, rewrite and nudge. A rule matches the input when its predicate is
+   true for at least one site. Each evaluation runs in a worker with a deadline
+   ([isolation](matching.md#isolation-and-deadline)). A rule whose result can't be established for
+   a site is [unchecked](#unchecked-rules).
 5. **Check readiness** of the tools each matched rule requires ([readiness](readiness.md)).
 6. **Apply justifications** to matched blocks.
 7. **Render suggestions and replacements**, and evaluate each rendered candidate
@@ -76,16 +78,20 @@ A rule offers a runnable command only when steering can stand behind it.
    the same working directory and no justification markers. It is offered only when its verdict is
    `continue` or `nudge`. Candidates are evaluated one level deep: a candidate's own suggestions are
    not rendered. Shadow rules do not affect this check.
-3. **Fall back when it can't be offered.**
+3. **Fall back when it can't be offered.** A fallback never lowers the verdict a rule contributes:
+   whether a runnable form can be offered depends on the shape of the input, which the command
+   controls, so it must not decide whether the command runs.
    - A nudge's suggestion is omitted; the nudge's message is still shown.
-   - A block's suggestion exit is omitted. A block left with no exit contributes nothing, because a
-     block must point somewhere.
-   - A rewrite contributes its `otherwise`: a nudge with its message and no runnable form, or
-     nothing.
+   - A block's suggestion exit is omitted. The block keeps its message and its other exits, and at
+     least one remains, because a [block](rule-file.md#block) must name an exit besides a
+     suggestion.
+   - A rewrite still declines the command. The agent sees the message without a replacement and
+     writes the canonical form itself. **Proposed default.**
 
-A rewrite is always decline-and-resubmit: the command does not run, and the agent resubmits the
-replacement, which passes through every hook again as a new attempt. Steering never reports the
-original command as what executed, and never changes the command in place.
+A rewrite is always decline-and-resubmit: the command does not run, and the agent resubmits a
+canonical form, which passes through every hook again as a new attempt. Steering never reports the
+original command as what executed, and never changes the command in place. A rewrite enforces its
+canonical form: a command a rewrite rule matches does not run until it no longer matches.
 
 ## Host response
 
@@ -101,37 +107,91 @@ Neutral output is not an explicit permission grant. The message layout follows t
 [integration guide](../integration-guide.md#work-with-the-agent-each-day): a header line
 `command-steering [<rule>] <verdict>:` per rule, the rule's message, then its exits or replacement.
 
+## Unchecked rules
+
+**The contract requires:** an input being too large, too complex or malformed is never a cheaper
+way past a deny rule than satisfying it.
+
+A rule is **unchecked** for a site when its anchor matched the site, so the rule was a candidate,
+but its result for that site was not established:
+
+| Cause           | When                                                                                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `truncated`     | The predicate was false, and the site has `truncated: true`, or the context has `truncated: true` and the predicate reads `commands` or `uncertainties`. |
+| `error`         | The predicate raised an [evaluation error](matching.md#failure-surface).                                                                                 |
+| `timeout`       | The evaluation passed its [deadline](matching.md#isolation-and-deadline).                                                                                |
+| `not-evaluated` | The [engine budget](#deadline) ran out before the evaluation, or before the readiness check of a rule that matched.                                      |
+
+**Proposed default, pending a [maintainer decision](open-questions.md#decisions-for-the-maintainer):
+unchecked rules fail closed.** An unchecked `deny`, `block` or `rewrite` contributes its own
+verdict, as if it had matched. An unchecked `nudge` contributes nothing, because a nudge never
+stops a command. The alternative, fail open, is one change to this paragraph: an unchecked rule
+contributes a `nudge` instead of its own verdict.
+
+Whichever answer applies:
+
+- the agent-facing message names the rule and says it could not be checked, with the cause and
+  what makes the command checkable, for example
+  `command-steering [git-no-verify] could not be checked (the command has more than 128 words); split it into smaller commands`,
+  followed by the rule's own message;
+- an unchecked block keeps its exits, so a justified retry still passes it;
+- an unchecked rewrite offers no replacement;
+- the decision record lists the rule with its cause as `outcome` and the verdict it contributed.
+
+A rule is a candidate only when its anchor matched, so failing closed applies only where the
+program the rule is about is present in the input. Failures of the engine itself, such as a daemon
+that can't be reached, are not about any rule and stay fail-open (below).
+
+## Unanalyzable input
+
+When sh-ast can't parse the input, or sh-analysis can't analyze it (`ShAnalyzeMaxDepthError`,
+`ShAnalyzeResourceError`), there are no command sites, so no anchor can be matched and no rule is
+a candidate. Treating that as `continue` would let a construct the analyzer rejects, such as deep
+nesting, carry any command past every rule.
+
+**Proposed default, under the same maintainer decision:** when at least one `deny` or `block` rule
+is loaded in `enforce` mode, an unanalyzable input gets the verdict `block`, with the engine's own
+message
+`command-steering could not analyze this command (<cause>), so its rules could not be checked. Rewrite it as simpler commands in Bash syntax.`
+and no justification exit, because the marker itself can't be read. Under fail open, the same
+message is a `nudge`. The decision record has `analysis` set to the cause and no `rules` entries.
+
 ## Failure behavior
 
-Steering fails open everywhere. No failure blocks a command on its own: an evaluator error, a
-timeout, an unreadable or invalid rule, or a daemon that can't be reached at most removes steering's
-contribution, and the command goes on to the host's ordinary permissions. Because a failure removes
-a rule's contribution, the command must not be able to cause one cheaply; see
-[keys never come from the command](rule-context.md#keys-never-come-from-the-command).
+Engine failures fail open. A rule file that can't be read or is invalid, a required tool that is
+not ready, a daemon that can't be reached, or a decision record that can't be written at most
+removes steering's contribution, and the command goes on to the host's ordinary permissions.
+Failures shaped by the input are [unchecked rules](#unchecked-rules) or
+[unanalyzable input](#unanalyzable-input), above.
 
 | Failure                                                       | Effect                                                                                               |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| sh-ast parse error, or a sh-analysis error                    | No context; no rule is evaluated; verdict `continue`.                                                |
-| The input exceeds the [context bounds](matching.md#limits)    | No rule is evaluated; verdict `continue`.                                                            |
-| A predicate raises an evaluation error for a site             | That rule contributes nothing for that site. Other rules, including denies, apply.                   |
-| An evaluation passes its 5 ms deadline                        | The worker is replaced; that rule contributes nothing for this decision; the record says `timeout`.  |
-| The engine budget runs out                                    | Rules not yet evaluated contribute nothing. Contributions already computed apply.                    |
+| sh-ast parse error, or a sh-analysis error                    | [Unanalyzable input](#unanalyzable-input).                                                           |
+| A site exceeds the [context bounds](rule-context.md#bounds)   | The site's facts are cut; a rule false over them is [unchecked](#unchecked-rules) (`truncated`).     |
+| A predicate raises an evaluation error for a site             | That rule is [unchecked](#unchecked-rules) for that site (`error`).                                  |
+| An evaluation passes its 5 ms deadline                        | The worker is replaced; that rule is [unchecked](#unchecked-rules) for that site (`timeout`).        |
+| The engine budget runs out                                    | Candidates not yet evaluated are [unchecked](#unchecked-rules) (`not-evaluated`).                    |
 | A rule file can't be read or fails validation                 | The file is [refused](registration.md#what-refused-means). Other rules apply.                        |
-| A required tool's readiness can't be established              | That rule contributes nothing ([readiness](readiness.md)). Other rules apply.                        |
+| A required tool is missing, changed or unverified             | That rule contributes nothing ([readiness](readiness.md)). Other rules apply.                        |
 | The daemon can't be reached                                   | The shim falls back to a cold engine process within the deadline; past the deadline, neutral output. |
 | The daemon's reply is malformed or arrives after the deadline | The shim discards it and emits neutral output. Unvalidated bytes are never forwarded.                |
 | Node can't be started                                         | The shim emits neutral output.                                                                       |
 | A decision record can't be written                            | No effect on the verdict.                                                                            |
 
-Evaluating deny rules first means that when the budget runs out, the contributions most likely to
-matter are the ones already computed. A deny that was reached still applies; a deny that was not
-reached is lost, never invented.
+A tool that is not ready is not an input-shaped failure: the rule's advice depends on a tool that
+is gone, and readiness exists so that steering stops pointing at it. A readiness check cut short by
+the engine budget is `not-evaluated` instead.
+
+Deny rules are evaluated over every site first, so when the budget runs out the rules left
+unevaluated are the least restrictive ones, and those that are left are unchecked, never dropped.
 
 ## Deadline
 
 The latency figures below are benchmark measurements from one run on an Apple M5 Max under macOS
 27.2 with Node 24.14.0, described in the [latency report](../reference/latency-spike.md). They
-measured process-to-response cost with a probe, not full analysis or host dispatch. The transport
+measured process-to-response cost with a probe, not full analysis or host dispatch. The
+[evaluator measurements](appendix-evaluator-measurements.md) come from separate runs on the same
+hardware model, under a later macOS release. The transport
 here is the shell hook with `nc`, since the product ships no native client.
 
 | Path, measured                                   | p50          | p95          |

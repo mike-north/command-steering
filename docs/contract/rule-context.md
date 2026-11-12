@@ -24,14 +24,16 @@ For one decision, the engine:
 3. calls sh-analysis `resolveArgv0` on every command site, with sh-analysis's default embedded
    command interpreter table (`DEFAULT_EMBEDDED_COMMAND_INTERPRETERS`) and a wrapper table made of
    sh-analysis's `DEFAULT_TRANSPARENT_WRAPPERS` followed by the [custom wrappers](#custom-wrappers);
-4. projects each site into a `CommandSite` below, without adding analysis of its own;
+4. projects each site into a `CommandSite` below, without adding analysis of its own, and applies
+   the [bounds](#bounds);
 5. adds the [environment facts](#environment-facts);
-6. evaluates each candidate rule once per command site, with that site as `site`.
+6. evaluates each candidate rule once per command site, with that site as `site`. Every site is
+   evaluated, however many there are.
 
 Every field is either a sh-analysis fact copied as is, a projection of sh-analysis facts that is
 defined exactly in the table below, or an environment fact. If parsing or analysis fails (a sh-ast
 parse error, `ShAnalyzeMaxDepthError`, `ShAnalyzeResourceError`), there is no context and no rule
-is evaluated; see [failure behavior](evaluation.md#failure-behavior).
+is evaluated; the input is [unanalyzable](evaluation.md#unanalyzable-input).
 
 A word inside a quoted string, a heredoc body or a comment is not a command site, so no rule can
 match it. `printf '%s\n' 'sudo rm -rf /'` has one command site, `printf`.
@@ -41,9 +43,18 @@ match it. `printf '%s\n' 'sudo rm -rf /'` has one command site, `printf`.
 celscript authors import this type; hand-written CEL sees the same shape as dynamic maps and lists.
 
 ```ts
-/** Why a word has no static text. Copied from sh-analysis `WordResolutionReason`. */
+/**
+ * Why a word has no static text. sh-analysis `WordResolutionReason`, plus `oversized` for a
+ * static word longer than the context bounds allow.
+ */
 export type WordReason =
-  "expansion" | "tilde" | "glob" | "brace" | "locale" | "unsupported";
+  | "expansion"
+  | "tilde"
+  | "glob"
+  | "brace"
+  | "locale"
+  | "unsupported"
+  | "oversized";
 
 /** One word of a command, as sh-analysis `WordResolution` reports it. */
 export type Word =
@@ -91,6 +102,8 @@ export type CommandSite = {
   readonly argv: readonly Word[];
   readonly assignments: number;
   readonly context: readonly Construct[];
+  /** True when a bound cut `argv`, `args`, `wrappers` or `context`, or made a word oversized. */
+  readonly truncated: boolean;
 };
 
 /** A part of the input sh-analysis could not inventory. */
@@ -113,26 +126,30 @@ export type Context = {
   readonly uncertainties: readonly Uncertainty[];
   readonly cwd: string | null;
   readonly environment: Environment;
+  /** True when a bound cut `commands` or `uncertainties`. */
+  readonly truncated: boolean;
 };
 ```
 
 ## Fields
 
-| Field                     | Source                                                                                                                                                                                                                                                                                 |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `site`                    | The command site this evaluation is about. It is also an element of `commands`.                                                                                                                                                                                                        |
-| `commands`                | `enumerateCommands(tree).commands`, in sh-analysis order, each projected as below.                                                                                                                                                                                                     |
-| `uncertainties`           | `enumerateCommands(tree).uncertainties`, without the syntax `node`. A non-empty list means the inventory may be incomplete.                                                                                                                                                            |
-| `cwd`                     | The working directory the host reports in the hook payload, as an absolute path, or `null` when the host reports none. It is not tracked through `cd`, `pushd` or `popd` in the input.                                                                                                 |
-| `environment`             | The [environment facts](#environment-facts).                                                                                                                                                                                                                                           |
-| `CommandSite.index`       | The site's position in `commands`, from 0.                                                                                                                                                                                                                                             |
-| `CommandSite.effective`   | `resolveArgv0(site).effective`.                                                                                                                                                                                                                                                        |
-| `CommandSite.name`        | When `effective` is static: the part of its `text` after the last `/`, or the whole text when it has none. Otherwise `null`. For `git` and `/usr/bin/git`, `"git"`. This is how sh-analysis itself names wrappers; nothing checks that the file exists.                                |
-| `CommandSite.wrappers`    | The `text` of every entry of `resolveArgv0(site).chain` except the last. Each is static, because a wrapper is recognized only by its static name. For `sudo -u deploy env make`, `["sudo", "env"]`.                                                                                    |
-| `CommandSite.args`        | When `effective` is static: `argv` after the effective command word, that is `argv.slice(chainIndices[chainIndices.length - 1] + 1)`. When `effective` is not static: the empty list. For `sudo -u deploy gh api user`, `[api, user]`. Wrapper flags and operands are never in `args`. |
-| `CommandSite.argv`        | `site.argv`: every word of the simple command, wrappers included.                                                                                                                                                                                                                      |
-| `CommandSite.assignments` | `resolveArgv0(site).assignmentsSkipped`: the number of `NAME=value` assignments before the command. Names and values are not in the fact model.                                                                                                                                        |
-| `CommandSite.context`     | `site.context`, with a function construct's `name` as a string.                                                                                                                                                                                                                        |
+| Field                     | Source                                                                                                                                                                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `site`                    | The command site this evaluation is about. It is also an element of `commands`, unless `commands` was cut by the [bounds](#bounds) before reaching it.                                                                                                                                                                          |
+| `commands`                | `enumerateCommands(tree).commands`, in sh-analysis order, each projected as below.                                                                                                                                                                                                                                              |
+| `uncertainties`           | `enumerateCommands(tree).uncertainties`, without the syntax `node`. A non-empty list means the inventory may be incomplete.                                                                                                                                                                                                     |
+| `cwd`                     | The working directory the host reports in the hook payload, as an absolute path, or `null` when the host reports none. It is not tracked through `cd`, `pushd` or `popd` in the input.                                                                                                                                          |
+| `environment`             | The [environment facts](#environment-facts).                                                                                                                                                                                                                                                                                    |
+| `CommandSite.index`       | The site's position in `commands`, from 0.                                                                                                                                                                                                                                                                                      |
+| `CommandSite.effective`   | `resolveArgv0(site).effective`.                                                                                                                                                                                                                                                                                                 |
+| `CommandSite.name`        | When `effective` is static: the part of its `text` after the last `/`, or the whole text when it has none. Otherwise `null`. For `git` and `/usr/bin/git`, `"git"`. This is how sh-analysis itself names wrappers; nothing checks that the file exists. It is computed from the full text, before any [bound](#bounds) applies. |
+| `CommandSite.wrappers`    | The `text` of every entry of `resolveArgv0(site).chain` except the last. Each is static, because a wrapper is recognized only by its static name. For `sudo -u deploy env make`, `["sudo", "env"]`.                                                                                                                             |
+| `CommandSite.args`        | When `effective` is static: `argv` after the effective command word, that is `argv.slice(chainIndices[chainIndices.length - 1] + 1)`. When `effective` is not static: the empty list. For `sudo -u deploy gh api user`, `[api, user]`. Wrapper flags and operands are never in `args`.                                          |
+| `CommandSite.argv`        | `site.argv`: every word of the simple command, wrappers included.                                                                                                                                                                                                                                                               |
+| `CommandSite.assignments` | `resolveArgv0(site).assignmentsSkipped`: the number of `NAME=value` assignments before the command. Names and values are not in the fact model.                                                                                                                                                                                 |
+| `CommandSite.context`     | `site.context`, with a function construct's `name` as a string.                                                                                                                                                                                                                                                                 |
+| `CommandSite.truncated`   | Whether a [bound](#bounds) changed any of this site's fields.                                                                                                                                                                                                                                                                   |
+| `truncated`               | Whether a [bound](#bounds) cut `commands` or `uncertainties`.                                                                                                                                                                                                                                                                   |
 
 The `site.node` syntax node, sh-ast positions and `chainIndices` are not in the context. The engine
 keeps them for rendering and for [justification](evaluation.md#justification), but predicates do not
@@ -162,19 +179,47 @@ A rule that needs a direct lookup uses `exists` over the list, never `in` or fie
 map. (`assignmentList` is an illustration of the shape, not a field of context version 1.)
 
 The reason is that the evaluator fails on some keys a map can hold. Given a map with an own key
-named `constructor`, cel-js raises an error where the CEL specification gives an answer. A
-predicate that raises an error contributes nothing, because steering fails open. If the command
-could choose a map's keys, adding one such key would switch off every rule that reads the map.
+named `constructor`, cel-js raises an error where the CEL specification gives an answer. If the
+command could choose a map's keys, adding one such key would make every rule that reads the map
+raise an error.
 
-The general requirement: an evaluation error caused by input whose shape the command controls must
-not be a cheap way to switch a rule off. The contract meets it in three ways:
+This applies the contract's [requirement](evaluation.md#unchecked-rules) that an input being too
+large, too complex or malformed is never a cheaper way past a deny rule than satisfying it. Here
+the contract meets it in four ways:
 
 - the context's shape above leaves the command no keys to choose;
+- a rule that raises an error is [unchecked](evaluation.md#unchecked-rules), not silently dropped;
 - every per-rule evaluation error is recorded in the
   [decision record](decision-records.md#decision-record) (`outcome: "error"`, with the error
   class), so errors tied to particular inputs are visible;
 - the evaluator's [conformance gate](matching.md#conformance-gate) includes adversarial fact
   shapes.
+
+## Bounds
+
+**Proposed default:** the context is bounded so that every predicate that passes validation can
+finish within its [deadline](matching.md#isolation-and-deadline). The bounds are applied per site,
+never to the whole input: a large input never stops a rule from being evaluated for the sites it
+anchors on.
+
+| Bound                                    | Value | When exceeded                                                                                   |
+| ---------------------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
+| Words in one site's `argv`               | 128   | `argv` keeps its first 128 words; `args` keeps the words of that prefix after the command word. |
+| Entries in one site's `wrappers`         | 8     | `wrappers` keeps its first 8 entries.                                                           |
+| Constructs in one site's `context`       | 32    | `context` keeps its outermost 32 constructs.                                                    |
+| Characters (UTF-16 code units) in a word | 4,096 | The word becomes `{ static: false, reason: "oversized" }`. `effective` is treated the same way. |
+| Sites in `commands`                      | 64    | `commands` keeps its first 64 sites. Every site is still evaluated as `site`.                   |
+| Entries in `uncertainties`               | 16    | `uncertainties` keeps its first 16 entries.                                                     |
+
+A site whose fields a bound changed has `truncated: true`, and a context whose `commands` or
+`uncertainties` a bound cut has `truncated: true` at the top level. `name` is computed from the
+effective command's full text, so a long path does not hide which command runs: an effective
+command whose final path segment is longer than 255 characters, the longest file name common
+filesystems allow, has `name: null`.
+
+A predicate that is false over truncated facts has not established that the command is clean, so
+the rule is [unchecked](evaluation.md#unchecked-rules). The cost each bound allows is set out in
+[matching](matching.md#cost).
 
 ## Environment facts
 

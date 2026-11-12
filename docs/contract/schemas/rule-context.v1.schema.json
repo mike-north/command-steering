@@ -1,28 +1,46 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "command-steering rule context, version 1",
-  "description": "The value a rule's predicate is evaluated against. Every field is always present; an unknown fact is null, never absent. Word.text and Word.reason are the exception: exactly one is present, selected by static. See docs/contract/rule-context.md.",
+  "description": "The value a rule's predicate is evaluated against. Every field is always present; an unknown fact is null, never absent. Word.text and Word.reason are the exception: exactly one is present, selected by static. Lists and words are bounded as docs/contract/rule-context.md#bounds describes. See docs/contract/rule-context.md.",
   "type": "object",
-  "required": ["site", "commands", "uncertainties", "cwd", "environment"],
+  "required": [
+    "site",
+    "commands",
+    "uncertainties",
+    "cwd",
+    "environment",
+    "truncated"
+  ],
   "additionalProperties": false,
   "properties": {
     "site": { "$ref": "#/$defs/commandSite" },
     "commands": {
       "type": "array",
-      "maxItems": 256,
+      "maxItems": 64,
       "items": { "$ref": "#/$defs/commandSite" }
     },
     "uncertainties": {
       "type": "array",
+      "maxItems": 16,
       "items": { "$ref": "#/$defs/uncertainty" }
     },
     "cwd": { "type": ["string", "null"] },
-    "environment": { "$ref": "#/$defs/environment" }
+    "environment": { "$ref": "#/$defs/environment" },
+    "truncated": { "type": "boolean" }
   },
   "$defs": {
     "wordReason": {
-      "enum": ["expansion", "tilde", "glob", "brace", "locale", "unsupported"]
+      "enum": [
+        "expansion",
+        "tilde",
+        "glob",
+        "brace",
+        "locale",
+        "unsupported",
+        "oversized"
+      ]
     },
+    "staticText": { "type": "string", "maxLength": 4096 },
     "word": {
       "oneOf": [
         {
@@ -31,7 +49,7 @@
           "additionalProperties": false,
           "properties": {
             "static": { "const": true },
-            "text": { "type": "string" }
+            "text": { "$ref": "#/$defs/staticText" }
           }
         },
         {
@@ -53,7 +71,7 @@
           "additionalProperties": false,
           "properties": {
             "static": { "const": true },
-            "text": { "type": "string" }
+            "text": { "$ref": "#/$defs/staticText" }
           }
         },
         {
@@ -140,10 +158,15 @@
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "function" },
-            "name": { "type": "string" }
+            "name": { "$ref": "#/$defs/staticText" }
           }
         }
       ]
+    },
+    "constructs": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/construct" }
     },
     "commandSite": {
       "type": "object",
@@ -155,22 +178,32 @@
         "args",
         "argv",
         "assignments",
-        "context"
+        "context",
+        "truncated"
       ],
       "additionalProperties": false,
       "properties": {
         "index": { "type": "integer", "minimum": 0 },
         "effective": { "$ref": "#/$defs/effective" },
-        "name": { "type": ["string", "null"] },
-        "wrappers": { "type": "array", "items": { "type": "string" } },
-        "args": { "type": "array", "items": { "$ref": "#/$defs/word" } },
+        "name": { "type": ["string", "null"], "maxLength": 255 },
+        "wrappers": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/staticText" }
+        },
+        "args": {
+          "type": "array",
+          "maxItems": 128,
+          "items": { "$ref": "#/$defs/word" }
+        },
         "argv": {
           "type": "array",
-          "maxItems": 1024,
+          "maxItems": 128,
           "items": { "$ref": "#/$defs/word" }
         },
         "assignments": { "type": "integer", "minimum": 0 },
-        "context": { "type": "array", "items": { "$ref": "#/$defs/construct" } }
+        "context": { "$ref": "#/$defs/constructs" },
+        "truncated": { "type": "boolean" }
       }
     },
     "uncertainty": {
@@ -179,7 +212,7 @@
       "additionalProperties": false,
       "properties": {
         "reason": { "const": "opaque-zsh-subscript" },
-        "context": { "type": "array", "items": { "$ref": "#/$defs/construct" } }
+        "context": { "$ref": "#/$defs/constructs" }
       }
     },
     "environment": {

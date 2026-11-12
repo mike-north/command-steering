@@ -4,12 +4,22 @@
  * This mirrors the type in ../rule-context.md so the example sources compile on their own. It
  * describes what a predicate is evaluated against: command sites built from sh-analysis facts,
  * plus the host-reported working directory and three environment facts. Every field is always
- * present; an unknown fact is null.
+ * present; an unknown fact is null. Lists and words are bounded, and `truncated` says when a bound
+ * applied.
  */
 
-/** Why a word has no static text. Copied from sh-analysis `WordResolutionReason`. */
+/**
+ * Why a word has no static text. sh-analysis `WordResolutionReason`, plus `oversized` for a
+ * static word longer than the context bounds allow.
+ */
 export type WordReason =
-  "expansion" | "tilde" | "glob" | "brace" | "locale" | "unsupported";
+  | "expansion"
+  | "tilde"
+  | "glob"
+  | "brace"
+  | "locale"
+  | "unsupported"
+  | "oversized";
 
 /** One word of a command, as sh-analysis `WordResolution` reports it. */
 export type Word =
@@ -54,6 +64,8 @@ export type CommandSite = {
   readonly argv: readonly Word[];
   readonly assignments: number;
   readonly context: readonly Construct[];
+  /** True when a bound cut `argv`, `args`, `wrappers` or `context`, or made a word oversized. */
+  readonly truncated: boolean;
 };
 
 /** A part of the input sh-analysis could not inventory. */
@@ -76,4 +88,6 @@ export type Context = {
   readonly uncertainties: readonly Uncertainty[];
   readonly cwd: string | null;
   readonly environment: Environment;
+  /** True when a bound cut `commands` or `uncertainties`. */
+  readonly truncated: boolean;
 };

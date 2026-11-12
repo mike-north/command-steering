@@ -9,8 +9,8 @@ supported lower-end machines before setting a budget from them.
 - **Evaluators:** cel-js 8.0.0; cel-go v0.28.1 compiled to WebAssembly, as built for celscript's
   conformance suites.
 - **Rules:** five predicates compiled from celscript sources by the celscript compiler 0.2.0: a
-  deny on recursive `rm` of a path outside the repository, a nudge on `gh api`, a deny on
-  `git -C`, a rule on `git stash` without a prior list, and an `exists` over the pipeline
+  deny on recursive `rm` of a path outside the repository, a nudge on `gh api`, a deny on a git
+  global option, a rule on `git stash` without a prior list, and an `exists` over the pipeline
   stages of a command (`curl` piped into a shell). The fact object was a plausible parsed command,
   not the [rule context](rule-context.md) of this contract; shapes are comparable in size.
 
@@ -24,7 +24,7 @@ the facts to JSON and the WebAssembly round trip, which is how an engine would c
 | -------------------------- | ----------- | ----------- | ------------- | ------------- |
 | deny recursive `rm`        | 0.42 µs     | 0.75 µs     | 23.67 µs      | 140.46 µs     |
 | nudge `gh api`             | 0.17 µs     | 0.29 µs     | 24.21 µs      | 151.46 µs     |
-| deny `git -C`              | 0.17 µs     | 0.54 µs     | 23.87 µs      | 171.92 µs     |
+| deny a git global option   | 0.17 µs     | 0.54 µs     | 23.87 µs      | 171.92 µs     |
 | `git stash` without a list | 0.21 µs     | 0.29 µs     | 20.25 µs      | 141.88 µs     |
 | `exists` over stages       | 0.42 µs     | 0.54 µs     | 29.58 µs      | 174.71 µs     |
 | **all five, per command**  | **1.29 µs** | **1.46 µs** | **134.37 µs** | **451.79 µs** |
@@ -66,6 +66,42 @@ Loading and instantiating the cel-go module took 79–93 ms, and its first compi
 
 These probes are why the contract validates patterns, limits nesting and the size of the context,
 and runs every evaluation in a worker with a deadline.
+
+## Iteration cost
+
+Measured separately, on the same machine model under macOS 27.3 with Node v24.14.0 and cel-js
+8.0.0, to set the [cost budget](matching.md#cost) and the [context bounds](rule-context.md#bounds).
+Each figure is the median of seven runs after three warmup runs, in one process, over contexts
+shaped like this contract's rule context with words of 8 characters unless stated.
+
+| Predicate and input                                                    | Iterations | Median   | Per iteration |
+| ---------------------------------------------------------------------- | ---------- | -------- | ------------- |
+| `site.args.exists(a, …)`, 128 arguments                                | 128        | 0.015 ms | 0.11 µs       |
+| `commands.exists(c, c.args.exists(a, …))`, 64 sites × 128 arguments    | 8,192      | 0.91 ms  | 0.11 µs       |
+| `site.args.exists(a, site.args.exists(b, …))`, 64 arguments            | 4,096      | 0.77 ms  | 0.19 µs       |
+| `site.args.exists(a, site.args.exists(b, …))`, 128 arguments           | 16,384     | 3.49 ms  | 0.21 µs       |
+| `site.args.exists(a, site.args.exists(b, …))`, 256 arguments           | 65,536     | 34.9 ms  | 0.53 µs       |
+| `commands.exists(c, c.args.exists(a, …))`, 256 sites × 1,024 arguments | 262,144    | 103 ms   | 0.39 µs       |
+| `site.args.exists(a, site.args.exists(b, …))`, 1,024 arguments         | 1,048,576  | 793 ms   | 0.76 µs       |
+| `matches` with a 1-branch pattern, 128 arguments of 4,096 characters   | 128        | 0.024 ms | 0.19 µs       |
+| `contains`, 128 arguments of 4,096 characters                          | 128        | 0.041 ms | 0.32 µs       |
+
+Cost per iteration grows with the size of the lists, so the larger contexts that earlier drafts
+allowed are both slower per step and much larger in steps.
+
+Patterns, timed in plain V8 on one word, best of five runs:
+
+| Pattern and word                                                        | 1,024 characters | 4,096 characters |
+| ----------------------------------------------------------------------- | ---------------- | ---------------- |
+| `^-?[a-z]?[a-z]?n*x` (branching factor 8) over `n…`                     | 4.3 µs           | 12.9 µs          |
+| `^(?:ab\|cd)?[a-n]?[a-n]?[a-n]?n*x` (branching factor 32) over `n…`     | 7.8 µs           | 25.6 µs          |
+| `^-[a-zA-Z]*n[a-zA-Z]*$`, two overlapping unbounded quantifiers, `-n…!` | 443 µs           | 6.94 ms          |
+| unanchored `a*b` over `a…`                                              | 0.64 ms          | 8.27 ms          |
+| unanchored `[a-z]*[0-9]*!` over `a…`                                    | 0.62 ms          | 20.5 ms          |
+
+The first two are inside the [pattern subset](matching.md#regular-expressions): 0.8–1.6 µs per unit
+of branching factor on 4,096 characters. The last three are outside it, and grow with the square of
+the word's length.
 
 ## Conformance
 
