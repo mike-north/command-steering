@@ -1,0 +1,166 @@
+# Registration
+
+A rule is registered by writing a valid [rule file](rule-file.md) into a directory steering reads.
+A person and another tool register rules the same way; steering never knows which wrote a file or
+why the rule exists. Registration involves no hook script, no executable and no call into steering.
+
+## Directories
+
+Each [scope](scopes.md) has a root directory. Rule files live in its `rules/` subdirectory.
+
+| Scope   | Root (**Proposed default**)                                                       | Rule files                 | Committed to the project?            |
+| ------- | --------------------------------------------------------------------------------- | -------------------------- | ------------------------------------ |
+| user    | `$XDG_CONFIG_HOME/command-steering/`, or `~/.config/command-steering/` when unset | `<root>/rules/<name>.json` | not applicable                       |
+| project | `<project root>/.command-steering/`                                               | `<root>/rules/<name>.json` | yes                                  |
+| local   | `<project root>/.command-steering/local/`                                         | `<root>/rules/<name>.json` | no; list it in the project's ignores |
+
+The same locations are used on every platform.
+
+**Proposed default:** the project root is the nearest ancestor of the host-reported working
+directory, inclusive, that contains a `.git` entry (a directory, or a file in a linked worktree).
+With no such ancestor, or no reported working directory, only user scope applies.
+
+The project root is located from the working directory the host reports for the decision, not from
+any `cd` inside the command.
+
+## File naming
+
+- A rule file is named `<name>.json`, where `<name>` matches `^[a-z][a-z0-9-]{0,63}$` and equals
+  the file's `name` field.
+- Entries whose names start with `.`, entries not ending in `.json`, and subdirectories are
+  ignored. A registrant uses this to stage a file before publishing it.
+- Any other `.json` entry is a rule file. One whose name does not match the pattern is refused.
+- Symbolic links to regular files are followed; the refusal rules apply to the target's content.
+
+## Writing and removing a rule
+
+A registrant:
+
+1. writes the rule file to a staging path, for example a temporary directory;
+2. runs `command-steering validate --scope <scope> <staging path>` and stops unless it exits 0;
+3. publishes the file atomically: copies it to `<root>/rules/.<name>.json.tmp` and renames that
+   to `<root>/rules/<name>.json`.
+
+Removing the file unregisters the rule. A registrant changes a rule by publishing a new version
+under the same name. Step 2 is for the registrant's benefit: the engine validates every file again
+when it loads it and trusts nothing a registrant checked.
+
+The engine notices a change at the next decision: at every decision it compares each rules
+directory, each loaded rule file and each settings file with what it last loaded, by device, inode,
+modification time and size, and rereads what differs. A reread file is reparsed only when its
+content hash changed ([rule cache](matching.md#rule-cache)). A registration therefore takes effect
+at the first decision that starts after the rename.
+
+## Enabling, disabling and shadowing
+
+A registered rule is in one of three modes: `enforce` (it affects decisions), `shadow` (it is
+evaluated and recorded, and has no effect) or `disabled` (it is not evaluated). A registrant can
+register a rule in shadow mode with the rule file's `mode` field, for example to compare a new rule
+with an existing hook before switching that hook off. A person sets the mode of any rule, by name,
+in a user or local settings file. [Rule modes](scopes.md#rule-modes) defines the precedence.
+
+## Schema version
+
+`schemaVersion` is the first thing the engine reads. A file whose `schemaVersion` is missing, not
+an integer, or not a version the engine supports is refused before any other check. **Proposed
+default:** until the first stable release an engine supports exactly one rule file version, and a
+new version replaces the old without a compatibility period. A registrant that needs to support
+several engine versions reads the supported versions from `command-steering validate --json`
+(`engine.ruleFileVersions`) and writes one of them.
+
+## What "refused" means
+
+A registration that fails validation is refused, never loaded with a warning. When the engine
+loads a rule file and any [check](#checks) fails:
+
+- **The file contributes no rule.** It cannot match, nudge, rewrite, block or deny, in any
+  decision, until it is replaced by a file that passes.
+- **A previous version is dropped too.** If the same path held a rule that loaded earlier, that rule
+  is unloaded and fails open: it contributes nothing. A failed update never leaves an older version
+  in force.
+- **Nothing else changes.** Every other rule keeps its last good loaded state, in every scope. A
+  refused file never blocks a command and never stops steering.
+- **It is recorded.** The engine writes a `load` [decision record](decision-records.md) naming the
+  scope, file, and finding codes, once per distinct file content.
+- **It is visible.** `command-steering validate` lists the file as refused with its findings.
+
+A refused [settings file](scopes.md#settings-files) is handled differently, because dropping a
+disable list would turn rules back on: the last version of that settings file that loaded stays in
+force, and the refusal is recorded and listed the same way.
+
+## The `validate` command
+
+```text
+command-steering validate [--json] [--scope user|project|local] [<path>...]
+```
+
+With no paths, `validate` checks every rule file and settings file in every scope visible from the
+current directory, exactly as the engine would load them. With paths, it checks those files as if
+they were registered in the scope `--scope` names; `--scope` is required when a path is not inside
+a scope's root.
+
+### Checks
+
+Every check is pass or fail. There are no warnings: a file either loads or is refused.
+
+| Check             | Codes                                                                                                         | Fails when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| File              | `file/unreadable`, `file/too-large`, `file/encoding`, `file/json`, `file/duplicate-key`, `file/name`          | The file can't be read, exceeds 64 KiB, isn't UTF-8 without a byte order mark, isn't one JSON value, repeats an object key, or its name doesn't match the pattern.                                                                                                                                                                                                                                                                                                                             |
+| Schema            | `schema/version`, `schema/invalid`, `schema/name-mismatch`                                                    | `schemaVersion` is unsupported; the document doesn't validate against that version's JSON Schema; `name` differs from the file name.                                                                                                                                                                                                                                                                                                                                                           |
+| Predicate         | `cel/context-version`, `cel/parse`, `cel/type`, `cel/result-type`, `cel/function`, `cel/limit`, `cel/pattern` | The context version is unsupported; the CEL doesn't parse; it doesn't type-check against that context version; its result isn't `bool`; it calls a function outside the [environment](matching.md#the-cel-environment); it exceeds a [limit](matching.md#limits); a `matches` pattern is not a literal in the [allowed subset](matching.md#regular-expressions).                                                                                                                               |
+| Anchoring         | `anchor/missing`                                                                                              | The predicate can be true for a site without fixing which command the site runs (below).                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Wrapper-awareness | `wrapper/argv-index`, `wrapper/anchor-is-wrapper`                                                             | The predicate reads `argv` by a constant index (`site.argv[1]`, `commands[0].argv[0]`), a position that moves when a wrapper is added: use `args`, `name` or `wrappers`. Or an anchor compares `site.name` or `site.effective.text` with the name of a wrapper in the wrapper table, which never matches because the engine sees through wrappers: test `"<name>" in site.wrappers`. The table is sh-analysis's defaults plus the [custom wrappers](rule-context.md#custom-wrappers) in force. |
+| Action            | `action/template-argsfrom`, `action/template-text`                                                            | A template uses `argsFrom` more than once, or a literal word contains NUL or a line break. The schema rejects both too; `validate` reports them with these codes instead of `schema/invalid`.                                                                                                                                                                                                                                                                                                  |
+| Requirements      | `requires/path`                                                                                               | A required tool or registry path is not absolute, `~/`-relative, or (in project and local scope only) relative to the project root.                                                                                                                                                                                                                                                                                                                                                            |
+| Settings          | `settings/scope`, `settings/invalid`, `settings/wrapper-default`                                              | A settings file exists in project scope; it doesn't validate against the [settings schema](schemas/settings.v1.schema.json) or its scope's allowed fields; or a custom wrapper names one of sh-analysis's default wrappers.                                                                                                                                                                                                                                                                    |
+
+#### Anchoring
+
+A predicate is anchored when every way it can be true requires the site's command identity to be
+one of a fixed set. The engine uses the anchor set to pick candidate rules for each site, and it is
+what makes a predicate unable to match every command. Anchor terms are:
+
+- `site.name == "<literal>"`, either operand order;
+- `site.name in [<string literals>]`;
+- `site.effective.text == "<literal>"` and `site.effective.text in [<string literals>]`, for a
+  command matched by its full path;
+- `site.effective.reason == "<literal>"`, for rules about commands steering can't see (for example
+  `"embedded-command"`);
+- `"<literal>" in site.wrappers`.
+
+A predicate is anchored when it is an anchor term; a conjunction (`&&`) with at least one anchored
+operand; a disjunction (`||`) whose operands are all anchored; a conditional `c ? a : b` whose
+branches are both anchored; `cel.bind(v, init, body)` with an anchored body; or the literal `false`.
+Nothing else is anchored. The anchors of a rule are reported by `validate`.
+
+`site.name == "gh" && size(site.args) >= 1` is anchored on `gh`. `site.args.exists(a, a.static && a.text == "api")` is not anchored, and is refused.
+
+### Output
+
+Results go to standard output; usage errors go to standard error.
+
+Text output prints one line per file, then findings indented under it:
+
+```text
+loaded   user     ~/.config/command-steering/rules/gh-curl.json  anchors: name curl
+refused  project  .command-steering/rules/gh-raw.json
+           anchor/missing  /predicate/cel  the predicate can match a site without fixing its command
+2 files: 1 loaded, 1 refused
+```
+
+`--json` prints one JSON document that validates against
+[`schemas/validate-report.v1.schema.json`](schemas/validate-report.v1.schema.json). It lists every
+file with its scope, status, rule name, anchors, findings (code, JSON pointer, message), the
+current [readiness](readiness.md) of its required tools, and its effective
+[mode](scopes.md#rule-modes) with the entry that sets it. It also names the rule file, context and
+settings versions the engine supports and the digest of the wrapper table in force. Readiness and
+mode are reported for information; they never change a file's status or the exit code.
+
+### Exit codes
+
+| Code | Meaning                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------- |
+| 0    | Every file checked would load. Checking zero files also exits 0.                             |
+| 1    | At least one file would be refused.                                                          |
+| 2    | Usage error: unknown option, missing `--scope` for a path outside every scope, no such path. |
+| 3    | Internal error: the validator itself could not run its checks. No file status is reported.   |

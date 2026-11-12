@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "command-steering rule context, version 1",
+  "description": "The value a rule's predicate is evaluated against. Every field is always present; an unknown fact is null, never absent. Word.text and Word.reason are the exception: exactly one is present, selected by static. See docs/contract/rule-context.md.",
+  "type": "object",
+  "required": ["site", "commands", "uncertainties", "cwd", "environment"],
+  "additionalProperties": false,
+  "properties": {
+    "site": { "$ref": "#/$defs/commandSite" },
+    "commands": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/commandSite" }
+    },
+    "uncertainties": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/uncertainty" }
+    },
+    "cwd": { "type": ["string", "null"] },
+    "environment": { "$ref": "#/$defs/environment" }
+  },
+  "$defs": {
+    "wordReason": {
+      "enum": ["expansion", "tilde", "glob", "brace", "locale", "unsupported"]
+    },
+    "word": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["static", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "static": { "const": true },
+            "text": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["static", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "static": { "const": false },
+            "reason": { "$ref": "#/$defs/wordReason" }
+          }
+        }
+      ]
+    },
+    "effective": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["static", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "static": { "const": true },
+            "text": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["static", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "static": { "const": false },
+            "reason": {
+              "anyOf": [
+                { "$ref": "#/$defs/wordReason" },
+                {
+                  "enum": [
+                    "unknown-flag",
+                    "embedded-command",
+                    "ambiguous-assignment"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "construct": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "side"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "enum": ["and", "or"] },
+            "side": { "const": "right" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "stage"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "pipeline" },
+            "stage": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "subshell",
+                "cmdSubst",
+                "procSubst",
+                "case",
+                "background",
+                "negated",
+                "coproc"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "branch"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "if" },
+            "branch": { "enum": ["then", "else", "cond"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "role"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "loop" },
+            "role": { "enum": ["body", "cond"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "function" },
+            "name": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "commandSite": {
+      "type": "object",
+      "required": [
+        "index",
+        "effective",
+        "name",
+        "wrappers",
+        "args",
+        "argv",
+        "assignments",
+        "context"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "effective": { "$ref": "#/$defs/effective" },
+        "name": { "type": ["string", "null"] },
+        "wrappers": { "type": "array", "items": { "type": "string" } },
+        "args": { "type": "array", "items": { "$ref": "#/$defs/word" } },
+        "argv": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": { "$ref": "#/$defs/word" }
+        },
+        "assignments": { "type": "integer", "minimum": 0 },
+        "context": { "type": "array", "items": { "$ref": "#/$defs/construct" } }
+      }
+    },
+    "uncertainty": {
+      "type": "object",
+      "required": ["reason", "context"],
+      "additionalProperties": false,
+      "properties": {
+        "reason": { "const": "opaque-zsh-subscript" },
+        "context": { "type": "array", "items": { "$ref": "#/$defs/construct" } }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": ["platform", "machineClass", "worktreeRoot"],
+      "additionalProperties": false,
+      "properties": {
+        "platform": { "enum": ["darwin", "linux", "win32", null] },
+        "machineClass": { "type": ["string", "null"] },
+        "worktreeRoot": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

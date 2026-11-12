@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "name": "git-no-verify",
+  "description": "Deny git commands that skip the repository's hooks with --no-verify, or with -n on git commit.",
+  "predicate": {
+    "cel": "site.name == \"git\" && (site.args.exists(a, a.static && a.text == \"--no-verify\") || (size(site.args) >= 1 && (site.args[0] == null ? null : site.args[0].static) == true && site.args[0].text == \"commit\" && site.args.exists(a, a.static && a.text == \"-n\")))",
+    "context": 1,
+    "source": {
+      "language": "celscript",
+      "file": "git-no-verify.ts",
+      "sha256": "5cd6580bb6bdd49a5126cde4316044c4cc0f5740597788b3f5805e4e94a886fe",
+      "compiler": "0.2.0"
+    }
+  },
+  "action": {
+    "type": "deny",
+    "message": "Git hooks must not be bypassed. --no-verify, and -n on git commit, skip the checks this repository runs before a commit or push.",
+    "report": "Report which hook failed and its output, so the operator can fix the hook or the change."
+  }
+}

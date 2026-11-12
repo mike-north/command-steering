@@ -8,7 +8,8 @@ command-steering steers the shell commands an AI coding agent is about to run, o
 it nudges, rewrites, or denies, and points the agent toward a better next action. It is
 guardrails for cooperative agents, not a sandbox or permission system. Its responsibilities and
 boundaries are defined in the ecosystem map below; read it, and the design documents in
-[docs/](docs/), before implementing or reviewing a change.
+[docs/](docs/), before implementing or reviewing a change. The proposed engine contract is in
+[docs/contract/](docs/contract/README.md).
 
 <!-- ecosystem-map:begin -->
 # Ecosystem map

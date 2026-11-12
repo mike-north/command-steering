@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "command-steering decision record, version 1",
+  "description": "One line of a decision record file: a decision record or a load record. See docs/contract/decision-records.md.",
+  "oneOf": [{ "$ref": "#/$defs/decision" }, { "$ref": "#/$defs/load" }],
+  "$defs": {
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "fileDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "ruleName": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+    "scope": { "enum": ["user", "project", "local"] },
+    "verdict": { "enum": ["deny", "block", "rewrite", "nudge", "continue"] },
+    "nullableString": { "type": ["string", "null"] },
+    "engine": {
+      "type": "object",
+      "required": [
+        "version",
+        "ruleFileVersion",
+        "contextVersion",
+        "wrapperTable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "ruleFileVersion": { "type": "integer", "minimum": 1 },
+        "contextVersion": { "type": "integer", "minimum": 1 },
+        "wrapperTable": { "$ref": "#/$defs/fileDigest" }
+      }
+    },
+    "construct": {
+      "description": "A rule context construct; a function construct's name is recorded as \"<name>\".",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "and",
+            "or",
+            "pipeline",
+            "subshell",
+            "cmdSubst",
+            "procSubst",
+            "if",
+            "case",
+            "loop",
+            "function",
+            "background",
+            "negated",
+            "coproc"
+          ]
+        },
+        "name": { "const": "<name>" }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "required": ["sites", "uncertainties"],
+      "additionalProperties": false,
+      "properties": {
+        "sites": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "context",
+              "assignments",
+              "wrappers",
+              "command",
+              "args"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "context": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/construct" }
+              },
+              "assignments": { "type": "integer", "minimum": 0 },
+              "wrappers": { "type": "array", "items": { "type": "string" } },
+              "command": { "type": "string", "minLength": 1 },
+              "args": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "uncertainties": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ruleEntry": {
+      "type": "object",
+      "required": [
+        "name",
+        "scope",
+        "mode",
+        "file",
+        "outcome",
+        "verdict",
+        "shown",
+        "sites",
+        "readiness",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/ruleName" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "mode": { "enum": ["enforce", "shadow", "disabled"] },
+        "file": { "$ref": "#/$defs/fileDigest" },
+        "outcome": {
+          "enum": [
+            "matched",
+            "not-matched",
+            "justified",
+            "not-ready",
+            "no-exit",
+            "error",
+            "timeout",
+            "not-evaluated",
+            "disabled"
+          ]
+        },
+        "verdict": { "enum": ["deny", "block", "rewrite", "nudge", null] },
+        "shown": { "type": "boolean" },
+        "sites": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "readiness": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "state"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "state": {
+                "enum": ["verified", "missing", "changed", "unverified"]
+              }
+            }
+          }
+        },
+        "error": { "type": ["string", "null"] }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": [
+        "recordVersion",
+        "kind",
+        "time",
+        "decision",
+        "engine",
+        "host",
+        "cwd",
+        "environment",
+        "command",
+        "analysis",
+        "verdict",
+        "shadowVerdict",
+        "rules",
+        "justifications",
+        "proposed",
+        "timing"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recordVersion": { "const": 1 },
+        "kind": { "const": "decision" },
+        "time": { "$ref": "#/$defs/time" },
+        "decision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "engine": { "$ref": "#/$defs/engine" },
+        "host": {
+          "type": "object",
+          "required": ["name", "surface", "session", "event"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/$defs/nullableString" },
+            "surface": { "$ref": "#/$defs/nullableString" },
+            "session": { "$ref": "#/$defs/nullableString" },
+            "event": { "$ref": "#/$defs/nullableString" }
+          }
+        },
+        "cwd": { "$ref": "#/$defs/nullableString" },
+        "environment": {
+          "type": "object",
+          "required": ["platform", "machineClass", "worktreeRoot"],
+          "additionalProperties": false,
+          "properties": {
+            "platform": { "enum": ["darwin", "linux", "win32", null] },
+            "machineClass": { "$ref": "#/$defs/nullableString" },
+            "worktreeRoot": { "$ref": "#/$defs/nullableString" }
+          }
+        },
+        "command": {
+          "type": "object",
+          "required": ["digest", "shape", "text", "truncated"],
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^hmac-sha256:[0-9a-f]{64}$"
+            },
+            "shape": {
+              "anyOf": [{ "$ref": "#/$defs/shape" }, { "type": "null" }]
+            },
+            "text": { "$ref": "#/$defs/nullableString" },
+            "truncated": { "type": "boolean" }
+          }
+        },
+        "analysis": {
+          "enum": ["ok", "parse-error", "analysis-error", "too-large"]
+        },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "shadowVerdict": { "$ref": "#/$defs/verdict" },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/ruleEntry" } },
+        "justifications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rule", "reason", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "rule": { "$ref": "#/$defs/ruleName" },
+              "reason": { "type": "string", "maxLength": 500 },
+              "status": { "enum": ["applied", "ignored"] }
+            }
+          }
+        },
+        "proposed": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["rule", "kind", "shape", "text"],
+              "additionalProperties": false,
+              "properties": {
+                "rule": { "$ref": "#/$defs/ruleName" },
+                "kind": { "enum": ["suggestion", "replacement"] },
+                "shape": { "$ref": "#/$defs/shape" },
+                "text": { "$ref": "#/$defs/nullableString" }
+              }
+            }
+          ]
+        },
+        "timing": {
+          "type": "object",
+          "required": ["totalMs", "evaluationMs"],
+          "additionalProperties": false,
+          "properties": {
+            "totalMs": { "type": "number", "minimum": 0 },
+            "evaluationMs": { "type": "number", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "load": {
+      "type": "object",
+      "required": [
+        "recordVersion",
+        "kind",
+        "time",
+        "engine",
+        "scope",
+        "path",
+        "file",
+        "rule",
+        "status",
+        "findings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recordVersion": { "const": 1 },
+        "kind": { "const": "load" },
+        "time": { "$ref": "#/$defs/time" },
+        "engine": { "$ref": "#/$defs/engine" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "path": { "type": "string", "minLength": 1 },
+        "file": { "$ref": "#/$defs/fileDigest" },
+        "rule": {
+          "anyOf": [{ "$ref": "#/$defs/ruleName" }, { "type": "null" }]
+        },
+        "status": { "const": "refused" },
+        "findings": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[a-z]+/[a-z0-9-]+$" }
+        }
+      }
+    }
+  }
+}

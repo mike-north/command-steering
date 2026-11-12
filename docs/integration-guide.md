@@ -253,6 +253,9 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 
 ## Not yet settled
 
+The [proposed contract](contract/README.md) drafts answers for R4, R6 and R7 and part of R5. Each
+item stays open until that contract is accepted.
+
 1. **R1 — Runtime:** Node versions, platforms, system utilities, runtime-path configuration, launcher/socket locations, daemon startup/ownership, and desktop execution environments remain open; a published runtime contract and platform fault tests settle them.
 2. **R2 — Packaging:** Marketplace identifiers, Codex install commands/minimum version, one-package compatibility, and adapter invocations remain open; release packaging plus installation tests on both hosts settle them, including Codex’s documented compatibility root variables.
 3. **H1 — Claude CLI:** Settings, installation, deadlines, and model-visible delivery are documented but unverified by us; a live CLI installation-check and failure test settle them.

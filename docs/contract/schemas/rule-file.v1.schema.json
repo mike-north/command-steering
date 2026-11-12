@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "command-steering rule file, version 1",
+  "description": "One rule: a name, a CEL predicate over the rule context, an action, and optionally the tools the rule depends on. See docs/contract/rule-file.md. Checks that need the CEL compiler or the wrapper table (type checking, anchoring, wrapper-awareness) are made by validate, not by this schema.",
+  "type": "object",
+  "required": ["schemaVersion", "name", "description", "predicate", "action"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "name": { "$ref": "#/$defs/ruleName" },
+    "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "predicate": { "$ref": "#/$defs/predicate" },
+    "action": { "$ref": "#/$defs/action" },
+    "mode": { "enum": ["enforce", "shadow"] },
+    "requires": { "$ref": "#/$defs/requires" },
+    "registeredBy": {
+      "type": "object",
+      "required": ["tool"],
+      "additionalProperties": false,
+      "properties": {
+        "tool": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 100 }
+      }
+    }
+  },
+  "$defs": {
+    "ruleName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "predicate": {
+      "type": "object",
+      "required": ["cel", "context", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "cel": { "type": "string", "minLength": 1, "maxLength": 16384 },
+        "context": { "type": "integer", "minimum": 1 },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["language"],
+              "additionalProperties": false,
+              "properties": { "language": { "const": "cel" } }
+            },
+            {
+              "type": "object",
+              "required": ["language", "file", "sha256", "compiler"],
+              "additionalProperties": false,
+              "properties": {
+                "language": { "const": "celscript" },
+                "file": { "type": "string", "minLength": 1, "maxLength": 255 },
+                "sha256": { "$ref": "#/$defs/sha256" },
+                "compiler": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "templateText": {
+      "description": "A literal template word: no NUL and no line break.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000\\n\\r]+$"
+    },
+    "templatePart": {
+      "oneOf": [
+        { "$ref": "#/$defs/templateText" },
+        {
+          "type": "object",
+          "required": ["arg"],
+          "additionalProperties": false,
+          "properties": { "arg": { "type": "integer", "minimum": 0 } }
+        },
+        {
+          "type": "object",
+          "required": ["argsFrom"],
+          "additionalProperties": false,
+          "properties": { "argsFrom": { "type": "integer", "minimum": 0 } }
+        },
+        {
+          "type": "object",
+          "required": ["cwd"],
+          "additionalProperties": false,
+          "properties": { "cwd": { "const": true } }
+        }
+      ]
+    },
+    "template": {
+      "description": "A runnable command built from literal words and words of the matched site. The first part is a literal; argsFrom appears at most once.",
+      "type": "object",
+      "required": ["argv"],
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "prefixItems": [{ "$ref": "#/$defs/templateText" }],
+          "items": { "$ref": "#/$defs/templatePart" },
+          "contains": {
+            "type": "object",
+            "required": ["argsFrom"],
+            "properties": { "argsFrom": { "type": "integer" } }
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      }
+    },
+    "action": {
+      "oneOf": [
+        { "$ref": "#/$defs/nudge" },
+        { "$ref": "#/$defs/rewrite" },
+        { "$ref": "#/$defs/block" },
+        { "$ref": "#/$defs/deny" }
+      ]
+    },
+    "nudge": {
+      "type": "object",
+      "required": ["type", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "nudge" },
+        "message": { "$ref": "#/$defs/message" },
+        "suggestion": { "$ref": "#/$defs/template" }
+      }
+    },
+    "rewrite": {
+      "type": "object",
+      "required": ["type", "message", "replacement"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "rewrite" },
+        "message": { "$ref": "#/$defs/message" },
+        "replacement": { "$ref": "#/$defs/template" },
+        "otherwise": { "enum": ["nudge", "none"] }
+      }
+    },
+    "block": {
+      "type": "object",
+      "required": ["type", "message", "exits"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "block" },
+        "message": { "$ref": "#/$defs/message" },
+        "exits": {
+          "description": "Every block names at least one way forward.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "justify": { "type": "boolean" },
+            "shape": { "$ref": "#/$defs/message" },
+            "instead": { "$ref": "#/$defs/message" },
+            "suggestion": { "$ref": "#/$defs/template" }
+          },
+          "anyOf": [
+            {
+              "required": ["justify"],
+              "properties": { "justify": { "const": true } }
+            },
+            { "required": ["shape"] },
+            { "required": ["instead"] },
+            { "required": ["suggestion"] }
+          ]
+        }
+      }
+    },
+    "deny": {
+      "type": "object",
+      "required": ["type", "message", "report"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "deny" },
+        "message": { "$ref": "#/$defs/message" },
+        "report": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "requiredFile": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "requires": {
+      "type": "object",
+      "required": ["tools"],
+      "additionalProperties": false,
+      "properties": {
+        "registry": { "$ref": "#/$defs/requiredFile" },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": ["name", "path", "sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+              "sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

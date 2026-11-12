@@ -68,6 +68,8 @@ glossary are in the ecosystem map in [AGENTS.md](./AGENTS.md).
   decisions behind it.
 - [Integration guide](./docs/integration-guide.md): the intended end-to-end experience, per host.
 - [Glossary](./docs/glossary.md): command-steering's terms for rule outcomes and the terms around them.
+- [Contract](./docs/contract/README.md): the proposed rule format, registration, evaluation and
+  decision records.
 - [Tooling](./docs/tooling.md): how the repository's build, checks and release gates work.
 - [AGENTS.md](./AGENTS.md): repository instructions and the ecosystem map.
 - [CONTRIBUTING.md](./CONTRIBUTING.md): how to propose and land a change.

@@ -1,0 +1,152 @@
+# Open questions
+
+Questions this contract does not settle. Most come from mapping the shell-steering hooks in use
+today onto rules: what they do that a rule under this contract cannot yet express, and where
+that mapping and the toolfab migration disagree.
+
+## Decisions for the maintainer
+
+1. **Silent append-stage rewrites.** An output-format hook appends a pipe to a formatter
+   (`… | toon`) by rewriting the command in place, without telling the agent. Options: accept it as
+   a documented exception to decline-and-resubmit; keep it a separate hook outside steering; or
+   replace it with the advice-only rule the seed list describes. Recommendation: keep it a separate
+   hook for now, since steering's rewrites are always visible decline-and-resubmit and the contract
+   has no append-stage template.
+2. **Two stale hooks.** A hook that redirects `find` to `rg` rests on a premise that no longer holds
+   (`find` no longer needs approval), and a hook that redirects agent launches to a dedicated
+   launcher carries outdated launch instructions. Options: retire each; or migrate each with
+   refreshed text. Recommendation: retire the `find` redirect (at most an advice-only rule), and
+   migrate the launch redirect with refreshed text once [custom wrappers](rule-context.md#custom-wrappers)
+   exist.
+3. **Replaying local history for the agreement check.** Options: replay commands from local
+   session transcripts through the old hooks and the new engine, kept on the machine and recorded
+   as shapes only; or rely on live [shadow mode](scopes.md#rule-modes) alone. Recommendation:
+   replay on the machine, then shadow mode for anything replay cannot cover.
+4. **The first delivery slice.** Options: a first slice on Claude Code CLI only, with shadow mode
+   and decision records, hard denies before justified blocks, the registration format pulled
+   forward, and model-backed matching last or cut; or the existing step order. Recommendation: the
+   smaller slice, because shadow mode and records are what let each existing hook be retired
+   safely.
+5. **The evaluator's maintenance.** cel-js has a small maintainer base, and its last commit was
+   about four and a half months before this draft. Options: accept it, with the exact version pin
+   and the [conformance gate](matching.md#conformance-gate); or vendor a fork. Recommendation: accept
+   it with the pin and the gate.
+
+## Which existing hooks this contract can express
+
+| Hook, by what it does                                                                     | Under this contract                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Denies skipping git hooks                                                                 | Yes: [`git-no-verify`](examples/git-no-verify/git-no-verify.json).                                                                                                                            |
+| Denies ripgrep's preprocessor and hostname-program flags                                  | Yes: a `deny` anchored on `rg`, testing `args` for the flags and their `=` forms. Its message must not call steering a security boundary.                                                     |
+| Advises before risky cargo commands (publish, install, add, update, bench, nightly)       | Yes: one nudge per command, like [`cargo-publish-check`](examples/cargo-publish-check/cargo-publish-check.json). Several can match one command; all are shown.                                |
+| Blocks `gh api` unless justified                                                          | Yes: [`gh-api-intent`](examples/gh-api-intent/gh-api-intent.json).                                                                                                                            |
+| Denies launching a diff-review tool's interface, or opening a review, which the user owns | Yes when the tool is invoked by name or absolute path. Not when it is invoked through `~` or `$HOME`: see [tilde and `$HOME`](#facts-the-fact-model-does-not-provide-yet).                    |
+| Requires that review-session commands name the repository                                 | Yes: [`hunk-session-repo`](examples/hunk-session-repo/hunk-session-repo.json), with the same `~` caveat.                                                                                      |
+| Picks the review tool's binary by platform, except on another machine                     | The platform is an [environment fact](rule-context.md#environment-facts). "Runs on another machine" is not a fact; see below.                                                                 |
+| Blocks `rm` unless justified, pointing to narrow deletion tools                           | The literal rule, yes, including `rm` in command substitutions; `xargs rm` through a custom wrapper. Classifying targets as build output, workspace or temporary needs path facts; see below. |
+| Redirects agent launches from a generic terminal runner to a dedicated launcher           | Yes, once the runner is a [custom wrapper](rule-context.md#custom-wrappers) (`positionalOperandsBeforeCommand: 1` for its `run` word), so the launched program is the site's `name`.          |
+| Rewrites `gh` to a machine-specific wrapper command                                       | Yes for a single command: a `rewrite` gated on `environment.machineClass`. Not for compound input; see below.                                                                                 |
+| Redirects a raw command to an approved narrow tool that covers it                         | Yes: a rule another tool registers, with `requires` for [readiness](readiness.md) and a `block` with a suggestion. Precedence over a generic block is open; see below.                        |
+| Appends a formatter to JSON-producing commands                                            | No: see decision 1.                                                                                                                                                                           |
+
+## Facts the fact model does not provide yet
+
+Each of these is a fact some existing hook relies on and the rule context does not carry. None is
+added here, because the [ecosystem map](../../AGENTS.md#ecosystem-map) puts word and path facts in
+sh-analysis.
+
+- **Tilde and `$HOME`.** A command invoked as `~/tools/bin/hunk diff` has an effective command that
+  is not static (reason `tilde`), so no rule can anchor on it. Should sh-analysis, or the engine,
+  expand `~` and `$HOME` from the environment, as the founding design's canonicalization step
+  proposes?
+- **Working directory through `cd`.** `cwd` is the host-reported directory. Should a fact track it
+  through `cd`, `pushd` and `popd` within the input, and mark it unknown when it is not static?
+- **Path resolution.** Should argument paths be resolved against the working directory, with
+  symbolic links, so a rule can tell a build output from a workspace file from a temporary file?
+- **Pipelines.** A site knows its stage number but not which pipeline it belongs to or whether it is
+  the last stage. Should sh-analysis identify pipelines, for rules about a command's final stage?
+- **Assignments.** Only the number of `NAME=value` prefixes is known. Should their names (and
+  static values) be facts, for rules such as one that pins a runtime version through an
+  environment variable?
+- **Embedded programs.** For `bash -c '…'` the effective command is unknown (`embedded-command`).
+  Should the embedded program be parsed and analyzed as its own input, and in which layer?
+- **Unparsed input.** When sh-ast cannot parse the input, no rule runs. Should rules instead see an
+  "could not analyze" fact, so a rule can give honest feedback about limited visibility?
+- **Remote execution.** A custom wrapper makes the command behind `ssh host …` visible, but not that
+  it runs on another machine. Should wrapper entries be able to mark a wrapper as remote?
+- **Programs run by arguments.** `find … -exec rm {} \;` runs `rm`, but `rm` is an argument of
+  `find`, not a command site. Should sh-analysis report such programs?
+- **Default wrappers.** `xargs` is not one of sh-analysis's default wrappers, so `ls | xargs rm`
+  needs a custom wrapper. Should it be a default?
+
+## Rules and actions
+
+- **Precedence of a specific redirect over a generic block.** When an approved tool's redirect and a
+  generic `gh api` block both match, both are shown today. Should a ready, fully covering redirect
+  suppress a generic block of the same command?
+- **Rewriting one part of a compound command.** A replacement replaces the whole input, so rewrites
+  are offered only for single commands. Should templates be able to replace one command site and
+  keep the rest of the input?
+- **More template kinds.** Should templates support appending a pipeline stage, or replacing only
+  the command word? Both appear in existing hooks.
+- **An `ask` action.** Identity and organization allowlists stay outside steering (see
+  [scope](README.md#scope)). Does any rule still need an `ask` action, delivered through allw with a
+  bounded wait, or does deny with a useful exit cover every case?
+- **The `git -C` rewrite.** The founding design's seed rule rewrites `git <args>` to
+  `git -C <repository> <args>`. A common steering rule forbids `git -C`, because it stops commands
+  from matching pre-approved permission patterns such as `git status`. Should the seed rule be
+  kept, inverted (rewrite `git -C <cwd> …` to `git …`), or dropped, and which example should the
+  integration guide's canonical resubmission use?
+- **Rationale and review date.** Two existing hooks carry stale explanations. Should a rule file
+  carry a rationale for maintainers, separate from the agent's message, and a review date?
+- **A separate watch list.** An existing redirect needs both a watch list and a per-tool cover
+  pattern. Under this contract a rule's predicate is the watch, and modes replace the add and
+  remove layers. Does any registrant still need a separate watch list?
+
+## Readiness and registration
+
+- **Pointer when a tool is not ready.** A rule whose tool is not ready contributes nothing and shows
+  nothing. Should the agent instead see a short pointer such as "use /toolfab to repair or propose
+  a tool", and only where that entry is installed?
+- **Host grants.** A runnable redirect should match a form the operator has granted, but steering
+  does not read host permission settings. Should readiness include evidence of a grant, and who
+  would supply it?
+- **The exit pointer's wording.** The toolfab migration points agents to `/toolfab:list` and its
+  curator skill; this contract and the integration guide use bare `/toolfab`. Which pointer should
+  rules use during the migration, so agents learn one?
+- **Redirects to drifted tools during the migration.** The existing redirect checks a tool's
+  registry status but not its content, so it offers a drifted tool and then the tool's own check
+  denies it. The toolfab migration keeps that logic until steering takes over. Should the interim
+  gate skip redirects to unapproved or drifted tools now, or wait for this contract's readiness?
+- **Mixed temporary and workspace targets.** `rm -rf /tmp/x dist` passes both the existing `rm`
+  block, which defers whenever a temporary path is present, and the temporary-file redirect, which
+  needs every target to be temporary. Should the interim `rm` block defer only when every target is
+  temporary, or should the gap wait for steering's aggregation?
+- **Three denials during the overlap.** While old and new gates run together, one raw command can
+  get three denials with different exits. Is that acceptable for a short overlap, or should the
+  migration order avoid it?
+- **A local scope that gets committed.** The local scope lives inside the project. If a project
+  commits it, its mode entries apply to everyone who clones the project. Should the engine refuse a
+  local scope that version control tracks?
+- **A refused settings file at startup.** A refused settings file keeps its last loaded version.
+  When there is none, because the engine has just started, its disable entries are lost and those
+  rules apply. Is that acceptable, or should rules a refused file might have disabled be held back?
+
+## Records and migration
+
+- **Comparison with existing hooks.** Shadow mode records what a new rule would have done. Should a
+  decision record also carry the name and decision of the existing hook it is compared with, when a
+  comparison run produces them?
+- **A switch that needs no file edit.** Existing hooks can be switched off with an environment
+  variable. Is a per-rule or global switch needed beyond settings files, or does that belong to
+  lifecycle controls?
+- **Host coverage during migration.** Most existing hooks run on one host only. Should each rule's
+  migration be accepted on every supported host at once, or host by host?
+- **Nudge delivery.** One existing hook prints advice on standard output, which may never reach the
+  model. The integration guide's open host items decide how each adapter delivers a nudge; this
+  contract assumes model-visible context.
+
+## Follow-up
+
+- The release workflow's build will need read access to GitHub Packages to fetch celscript at build
+  time.

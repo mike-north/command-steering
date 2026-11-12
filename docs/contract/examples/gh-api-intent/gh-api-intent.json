@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "name": "gh-api-intent",
+  "description": "Block raw gh api calls unless justified, pointing to porcelain commands and narrow tools.",
+  "predicate": {
+    "cel": "site.name == \"gh\" && size(site.args) >= 1 && (site.args[0] == null ? null : site.args[0].static) == true && site.args[0].text == \"api\"",
+    "context": 1,
+    "source": {
+      "language": "celscript",
+      "file": "gh-api-intent.ts",
+      "sha256": "6e758cdaff067a434a3eac7433d826221c95523607b52a91de56c34e5e41d0fe",
+      "compiler": "0.2.0"
+    }
+  },
+  "action": {
+    "type": "block",
+    "message": "Raw GitHub API calls are broad and hard to allow safely for autonomous use.",
+    "exits": {
+      "instead": "Prefer a covering gh command (gh pr, gh issue, gh release, ...) or a registered narrow tool. If none covers this request, use /toolfab to propose a narrow tool.",
+      "justify": true
+    }
+  }
+}
