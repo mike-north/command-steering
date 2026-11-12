@@ -14,6 +14,10 @@ export default defineConfig(
       ".tmp/**",
       ".pnpm-store/**",
       ".cache/**",
+      // Worked examples of the proposed contract: celscript rule sources, checked by the celscript
+      // toolchain when they are compiled. celscript is not a dependency of this workspace, so the
+      // examples are outside its TypeScript project.
+      "docs/contract/examples/**",
     ],
   },
   {
