@@ -48,9 +48,9 @@ The integration guide's “block unless justified” example and the founding do
 
 ## Fail open / fail closed
 
-These describe what happens when the engine is running but cannot decide at all, for example because input is too large, evaluation timed out, or input could not be parsed. Fail open means the command proceeds under normal host permissions. Fail closed means the command does not proceed on the agent's say-so. Neither is silent: the agent is told the rule could not be checked, and the event is recorded.
+These describe what happens when the engine is running but cannot decide at all, for example because input is too large, evaluation timed out, or input could not be parsed. Fail open means the command proceeds under normal host permissions. Fail closed means the command does not proceed on the agent's say-so. Neither is silent: the agent is told the rule could not be checked, and the event is recorded, on the same [best-effort basis](integration-guide.md#adjust-the-rules-as-you-learn) as every decision record.
 
-**Open:** A total engine outage is a different case, where the shim returns [neutral output](product-principles.md#failure-behavior) and can tell the agent nothing; what steering should do in that case is not settled.
+**Open:** A total engine outage is a different case, where the shim returns [neutral output](product-principles.md#failure-behavior) and can tell the agent nothing; what steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) currently say “Engine failure must fail open”; this glossary distinguishes a running engine that cannot decide, where the direction follows the rule, from an unavailable engine, where it is not settled. The principles will be reconciled when that is decided.
 
 **Proposed default:** When failing closed and no person is present to answer, the command is refused and the agent is told to report it.
 
