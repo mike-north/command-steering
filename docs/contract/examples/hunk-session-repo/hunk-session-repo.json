@@ -17,7 +17,6 @@
     "message": "Name the repository explicitly with --repo, so the command acts on this checkout's review and not another one.",
     "replacement": {
       "argv": ["hunk", { "argsFrom": 0 }, "--repo", { "cwd": true }]
-    },
-    "otherwise": "nudge"
+    }
   }
 }

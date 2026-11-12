@@ -69,13 +69,18 @@ The command proceeds, and the agent receives the message as model-visible contex
 ### `rewrite`
 
 The command does not run. The agent is asked to resubmit a canonical form exactly
-(decline-and-resubmit).
+(decline-and-resubmit). When the replacement can't be offered, the command is still declined, and
+the agent writes the canonical form from the message. See
+[rewrites](evaluation.md#suggestions-and-rewrites).
 
-| Field         | Required | Meaning                                                                                                                                                                                                                              |
-| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `message`     | yes      | Why the canonical form is preferred.                                                                                                                                                                                                 |
-| `replacement` | yes      | The canonical form, as a [template](#command-templates).                                                                                                                                                                             |
-| `otherwise`   | no       | What the rule contributes when the replacement cannot be offered: `"nudge"` (the message, as a nudge, without a runnable form) or `"none"`. **Proposed default:** `"nudge"`. See [rewrites](evaluation.md#suggestions-and-rewrites). |
+| Field         | Required | Meaning                                                                                          |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `message`     | yes      | Why the canonical form is preferred, worded so the agent can produce it without the replacement. |
+| `replacement` | yes      | The canonical form, as a [template](#command-templates).                                         |
+
+A rewrite enforces its canonical form. **Proposed default:** a rule that should only advise a
+canonical form, and let the command run when it can't be offered, is a `nudge` with a
+`suggestion`.
 
 For example, a review tool's session commands must name the repository, so that notes cannot land
 on another checkout's review. A rewrite appends the known working directory:
@@ -86,15 +91,15 @@ on another checkout's review. A rewrite appends the known working directory:
   "message": "Name the repository explicitly, so the note lands on this checkout's review.",
   "replacement": {
     "argv": ["hunk", { "argsFrom": 0 }, "--repo", { "cwd": true }]
-  },
-  "otherwise": "nudge"
+  }
 }
 ```
 
 `hunk session comment add --file a.ts --line 3 --summary x`, run in `/work/widgets`, is declined
 with `hunk session comment add --file a.ts --line 3 --summary x --repo /work/widgets` to resubmit
-exactly. When the host reports no working directory, the replacement cannot render, and the agent
-receives the message as a nudge instead.
+exactly. When the host reports no working directory, or the command is part of a compound input,
+the replacement cannot render: the command is declined with the message alone, and the agent adds
+`--repo` itself.
 
 ### `block`
 
@@ -108,8 +113,10 @@ The command does not run. The block names at least one way forward in `exits`.
 | `exits.instead`    | no       | Prose naming another tool or approach.                                                                                                                      |
 | `exits.suggestion` | no       | A runnable alternative, as a [template](#command-templates).                                                                                                |
 
-At least one of `exits.justify: true`, `exits.shape`, `exits.instead` or `exits.suggestion` is
-required: every block points somewhere.
+At least one of `exits.justify: true`, `exits.shape` or `exits.instead` is required: every block
+points somewhere. A `suggestion` does not count on its own, because it renders only for a single
+command site, and adding `&& true` to the command would otherwise leave the block with no exit.
+**Proposed default.**
 
 ### `deny`
 

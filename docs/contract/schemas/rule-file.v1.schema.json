@@ -143,8 +143,7 @@
       "properties": {
         "type": { "const": "rewrite" },
         "message": { "$ref": "#/$defs/message" },
-        "replacement": { "$ref": "#/$defs/template" },
-        "otherwise": { "enum": ["nudge", "none"] }
+        "replacement": { "$ref": "#/$defs/template" }
       }
     },
     "block": {
@@ -155,7 +154,7 @@
         "type": { "const": "block" },
         "message": { "$ref": "#/$defs/message" },
         "exits": {
-          "description": "Every block names at least one way forward.",
+          "description": "Every block names at least one way forward besides a suggestion, which renders only for a single command site.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -170,8 +169,7 @@
               "properties": { "justify": { "const": true } }
             },
             { "required": ["shape"] },
-            { "required": ["instead"] },
-            { "required": ["suggestion"] }
+            { "required": ["instead"] }
           ]
         }
       }

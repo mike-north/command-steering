@@ -21,16 +21,19 @@ explicit [mode entry](#rule-modes).
 
 Each matched rule contributes one verdict. The verdicts, from most to least restrictive:
 
-| Order | Verdict    | From action                    | The command                                                |
-| ----- | ---------- | ------------------------------ | ---------------------------------------------------------- |
-| 1     | `deny`     | `deny`                         | does not run; no agent-controlled way through              |
-| 2     | `block`    | `block`                        | does not run; the block names its exits                    |
-| 3     | `rewrite`  | `rewrite`                      | does not run; the agent is given an exact form to resubmit |
-| 4     | `nudge`    | `nudge`, or a degraded rewrite | runs; the agent receives advice                            |
-| 5     | `continue` | no rule contributes            | runs; ordinary host permissions decide                     |
+| Order | Verdict    | From action         | The command                                                                     |
+| ----- | ---------- | ------------------- | ------------------------------------------------------------------------------- |
+| 1     | `deny`     | `deny`              | does not run; no agent-controlled way through                                   |
+| 2     | `block`    | `block`             | does not run; the block names its exits                                         |
+| 3     | `rewrite`  | `rewrite`           | does not run; the agent resubmits a canonical form, given exactly when possible |
+| 4     | `nudge`    | `nudge`             | runs; the agent receives advice                                                 |
+| 5     | `continue` | no rule contributes | runs; ordinary host permissions decide                                          |
 
 The most restrictive verdict among all contributions is the decision's verdict. A nudge never
 overrides a block, and a justified retry of one rule never overrides another rule's block or deny.
+No fallback lowers a contribution's verdict: a rule whose suggestion or replacement can't be
+offered, or that is [unchecked](evaluation.md#unchecked-rules), still contributes at least the
+verdict its action names (under the proposed default for unchecked rules).
 
 ## Combining contributions
 
@@ -43,9 +46,10 @@ does not run gains nothing from advice about running it.
   justification, the retry form carries one marker line per rule. When any shown block does not
   allow justification, the message says that a justification alone will not let the command
   through.
-- **`rewrite`:** a decision can offer only one replacement. When exactly one rewrite contributes,
-  it is shown. When two or more contribute, none is offered: each falls back to its `otherwise`
-  contribution, and the verdict is recomputed.
+- **`rewrite`:** a decision can offer only one replacement. When exactly one rewrite contributes
+  and its replacement can be offered, it is shown. When two or more contribute, every rewrite's
+  message is shown and no replacement is offered; the command is still declined. **Proposed
+  default.**
 - **`nudge`:** every matching nudge is shown.
 
 Contributions are shown in a fixed order: by scope (local, project, user), then by rule name.
