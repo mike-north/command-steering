@@ -428,3 +428,206 @@ await test("ecosystem map rejects isolated one-byte drift and newline changes", 
     });
   }
 });
+
+/**
+ * Read a top-level section of the root manifest without trusting its shape.
+ */
+async function rootSection(key: string): Promise<Record<string, unknown>> {
+  const manifest: unknown = JSON.parse(await readFile("package.json", "utf8"));
+  assert.ok(isRecord(manifest));
+  const section = manifest[key];
+  assert.ok(isRecord(section), `package.json must define ${key}`);
+  return section;
+}
+
+await test("engines.node allows Node 24 or later with no upper bound, and .nvmrc meets the floor", async () => {
+  assert.equal((await rootSection("engines")).node, ">=24");
+  const nvmrc = /^v?(\d+)(\.\d+){0,2}$/.exec(
+    (await readFile(".nvmrc", "utf8")).trim(),
+  );
+  assert.ok(nvmrc?.[1], ".nvmrc must name a Node version");
+  assert.ok(Number(nvmrc[1]) >= 24, ".nvmrc must satisfy the engines floor");
+});
+
+await test("CI runs the API report check, which covers package discovery and every workspace package", async () => {
+  const scripts = await rootSection("scripts");
+  assert.match(String(scripts["check:api-report"]), /check-api-coverage\.ts/);
+  assert.match(
+    String(scripts["check:api-report"]),
+    /pnpm -r --if-present check:api-report/,
+  );
+  assert.match(String(scripts["check:workspace"]), /api-report/);
+  const workflow = await readFile(".github/workflows/ci.yml", "utf8");
+  assert.match(workflow, /run: pnpm check:api-report/);
+  assert.match(await readFile("pnpm-workspace.yaml", "utf8"), /packages\/\*/);
+});
+
+/** Where the fixture package lives, so a workspace glob other than packages/* can be covered. */
+interface CoverageLayout {
+  readonly dir?: string;
+  readonly globs?: readonly string[];
+}
+
+/** Run the coverage guard in a temporary workspace holding one fixture package. */
+async function coverage(
+  manifest: Record<string, unknown>,
+  files: Readonly<Record<string, string>>,
+  layout: CoverageLayout = {},
+): Promise<{ status: number | null; output: string }> {
+  let result = { status: null as number | null, output: "" };
+  await fixture(async (root) => {
+    const pkg = join(root, layout.dir ?? "packages/example");
+    await mkdir(pkg, { recursive: true });
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ name: "fixture-root", version: "0.0.0", private: true }),
+    );
+    const globs = layout.globs ?? ["packages/*"];
+    await writeFile(
+      join(root, "pnpm-workspace.yaml"),
+      `packages:\n${globs.map((glob) => `  - ${glob}`).join("\n")}\n`,
+    );
+    await writeFile(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "example", version: "0.1.0", ...manifest }),
+    );
+    for (const [name, text] of Object.entries(files)) {
+      await writeFile(join(pkg, name), text);
+    }
+    const run = spawnSync(
+      process.execPath,
+      [resolve("scripts/check-api-coverage.ts")],
+      { cwd: root, encoding: "utf8" },
+    );
+    result = { status: run.status, output: run.stdout + run.stderr };
+  });
+  return result;
+}
+
+const wired = {
+  scripts: { "check:api-report": "api-extractor run" },
+  types: "./dist/index.d.ts",
+};
+const baseConfig = JSON.stringify({
+  extends: "../../api-extractor-base.json",
+});
+const wiredFiles = { "api-extractor.json": baseConfig };
+
+await test("a package with a programmatic entrypoint but no check:api-report script fails the coverage guard", async () => {
+  const result = await coverage({ types: "./dist/index.d.ts" }, wiredFiles);
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /example declares types.*check:api-report/);
+});
+
+await test("a package with a runtime entrypoint but no api-extractor.json fails the coverage guard", async () => {
+  const result = await coverage(
+    { main: "./dist/index.js", scripts: wired.scripts },
+    {},
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /has no api-extractor\.json/);
+});
+
+await test("a package with no entry fields and no bin has an implicit index.js entry and needs wiring", async () => {
+  const result = await coverage({ files: ["index.js"] }, {});
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /not marked executable-only/);
+});
+
+await test("a bin-only package is exempt from the coverage guard", async () => {
+  const result = await coverage({ bin: { example: "./cli.js" } }, {});
+  assert.equal(result.status, 0, result.output);
+});
+
+await test("a package marked plugin-only with no entry fields is exempt from the coverage guard", async () => {
+  const result = await coverage({ commandSteering: { pluginOnly: true } }, {});
+  assert.equal(result.status, 0, result.output);
+});
+
+await test("a package with bin and exports still needs report wiring", async () => {
+  const result = await coverage(
+    { bin: { example: "./cli.js" }, exports: "./dist/index.js" },
+    {},
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /example declares exports/);
+});
+
+await test("conditional and subpath exports are detected as a programmatic entrypoint", async () => {
+  for (const exports of [
+    { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } },
+    { "./extra": "./dist/extra.js" },
+  ]) {
+    const result = await coverage({ exports }, {});
+    assert.notEqual(result.status, 0, JSON.stringify(exports));
+    assert.match(result.output, /declares exports/);
+  }
+});
+
+await test("a check:api-report script using --local or -l fails the coverage guard", async () => {
+  for (const flag of ["--local", "-l"]) {
+    const result = await coverage(
+      {
+        types: wired.types,
+        scripts: { "check:api-report": `api-extractor run ${flag}` },
+      },
+      wiredFiles,
+    );
+    assert.notEqual(result.status, 0, flag);
+    assert.match(result.output, /would accept drift/);
+  }
+});
+
+await test("a check:api-report script that only mentions api-extractor run does not count", async () => {
+  for (const script of [
+    "echo api-extractor run",
+    "# api-extractor run",
+    "api-extractor runx",
+    "tsc",
+  ]) {
+    const result = await coverage(
+      { types: wired.types, scripts: { "check:api-report": script } },
+      wiredFiles,
+    );
+    assert.notEqual(result.status, 0, script);
+    assert.match(result.output, /no check:api-report script/);
+  }
+});
+
+await test("api-extractor run as one segment of a compound check:api-report script counts", async () => {
+  const result = await coverage(
+    {
+      types: wired.types,
+      scripts: { "check:api-report": "tsc --noEmit && api-extractor run" },
+    },
+    wiredFiles,
+  );
+  assert.equal(result.status, 0, result.output);
+});
+
+await test("an api-extractor.json extending a different base file fails the coverage guard", async () => {
+  for (const extendsPath of [
+    undefined,
+    "../../elsewhere/api-extractor-base.json",
+  ]) {
+    const result = await coverage(wired, {
+      "api-extractor.json": JSON.stringify({ extends: extendsPath }),
+    });
+    assert.notEqual(result.status, 0, String(extendsPath));
+    assert.match(result.output, /must extend the root api-extractor-base/);
+  }
+});
+
+await test("a fully wired package passes the coverage guard", async () => {
+  const result = await coverage(wired, wiredFiles);
+  assert.equal(result.status, 0, result.output);
+});
+
+await test("a package under a workspace glob other than packages/* is covered", async () => {
+  const layout = { dir: "tools/example", globs: ["packages/*", "tools/*"] };
+  const missing = await coverage({ main: "./dist/index.js" }, {}, layout);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.output, /example declares main/);
+  const ok = await coverage(wired, wiredFiles, layout);
+  assert.equal(ok.status, 0, ok.output);
+});
