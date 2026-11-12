@@ -4,9 +4,17 @@ This glossary covers command-steering's rule outcomes and the terms around them.
 
 **Proposed default** marks a default that is not settled. **Open** marks a question that is not defined. **Definition pending** marks a term whose current source wording is quoted without a settled definition here.
 
-A rule resolves the hook to one of three host outcomes: allow, ask or deny.
+A rule resolves the hook to a PreToolUse response action: [allow](#allow), [ask](#ask) or [deny](#deny).
+
+## Allow
+
+A PreToolUse response action that permits the tool use request to proceed unaltered. Unaltered separates allow from a [rewrite](#rewrite), which changes the request. The [Claude Code hook reference](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) says that allow “skips the permission prompt”, subject to the exceptions described there.
+
+**Open:** The [product principles](product-principles.md#failure-behavior) say neutral output “is not an explicit permission grant”, and the [integration guide](integration-guide.md#work-with-the-agent-each-day) says “Native permissions still apply to every command that steering lets proceed”. Allow is defined as the hook's permitting response. What a host then does with an allow response, and whether steering should ever return it where the host would otherwise have asked, remain to be reconciled. The normal permissions wording in [Challenge](#challenge) and [Fail open / fail closed](#fail-open--fail-closed) is part of the same reconciliation.
 
 ## Ask
+
+A PreToolUse response action. The [Claude Code hook reference](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) says ask “prompts the user to confirm”.
 
 **Definition pending.**
 
@@ -47,6 +55,12 @@ The integration guide's “block unless justified” example and the founding do
 **Definition pending.**
 
 > Review steering events by rule and outcome, including original/canonical/proposed command, host/surface/session, cwd and unknown facts, and justification. These records describe decisions, not proof of execution. Logging is best-effort and independent of verdicts. — [Integration guide](integration-guide.md#adjust-the-rules-as-you-learn)
+
+## Deny
+
+A PreToolUse response action. The [Claude Code hook reference](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) says deny “prevents the tool call”. See [Hard deny](#hard-deny) and the deny row in [Challenge](#challenge).
+
+**Definition pending.**
 
 ## Fail open / fail closed
 
@@ -102,9 +116,11 @@ It names one rule; its reason applies to the submitted input only, not the sessi
 
 ## Nudge
 
-A nudge is a [rule](../AGENTS.md#glossary) outcome that resolves the hook to allow, with advice: the command runs exactly as submitted and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
+A nudge is a [rule](../AGENTS.md#glossary) outcome that resolves the hook to [allow](#allow), with advice: the request proceeds unaltered and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
 
-The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. It grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of the command that already ran. A nudge is a rule whose failure to fire harms nothing, so it fails open.
+The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of that request. A nudge is a rule whose failure to fire harms nothing, so it fails open.
+
+**Open:** The permission implications of allow are discussed in [Allow](#allow).
 
 A warning that expects the agent to stop and reconsider is a challenge; a silent change to the command is a rewrite; a question to a person is an ask. None is a nudge.
 
