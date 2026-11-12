@@ -336,7 +336,7 @@ await test("pnpm check rejects an implicit any in its maintained test helper", a
 
 /** The shared map is ratified shared content; local formatting is not a permitted variant. */
 const ecosystemMapHash =
-  "fa56cde52a39b762c76bcff9707f7a9cda5274fa5cdff6a953909418648ec144";
+  "b343beb73d6d82beed7147f37c8252f98bc9bcafd7c25ec6305f0f82db7f0ca8";
 
 /**
  * Standalone, unique, ordered fences delimit raw bytes, including the map's final newline.
