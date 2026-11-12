@@ -55,7 +55,7 @@ Product logic is TypeScript only. Ship no unsigned native executables, Go or Rus
 
 From the first implementation, a resident Node daemon keeps the parser warm. A thin shell hook talks over a Unix socket using system tools; unreachable service calls fall back to cold Node. Resolve and invoke a real Node executable, never a version-manager shim. Daemon lifecycle, concurrent requests, version skew, and stale sockets are part of the product's responsibilities.
 
-The [latency spike](reference/latency-spike.md) measured roughly 6 ms median for warm Bash/`nc`, 11 ms with its wrapper, 51 ms for cold Node, and 57–73 ms for daemon auto-start, against a sequential existing-hook baseline of 141–207 ms. The nodenv shim alone added about 80 ms. These are experiment results on one machine, excluding host dispatch and full analysis; they are not release latency guarantees.
+The [latency spike](reference/latency-spike.md) measured roughly 6 ms median for warm Bash/`nc`, 11 ms with its wrapper, 51 ms for cold Node, and 57–73 ms for daemon auto-start, against a sequential existing-hook baseline of 141–207 ms. These are experiment results on one machine, excluding host dispatch and full analysis; they are not release latency guarantees.
 
 ### Failure behavior
 
