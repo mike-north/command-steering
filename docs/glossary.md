@@ -4,7 +4,17 @@ This glossary covers command-steering's rule outcomes and the terms around them.
 
 **Proposed default** marks a default that is not settled. **Open** marks a question that is not defined. **Definition pending** marks a term whose current source wording is quoted without a settled definition here.
 
+A rule resolves the hook to a PreToolUse response action: [allow](#allow), [ask](#ask) or [deny](#deny).
+
+## Allow
+
+A PreToolUse response action that permits the tool use request to proceed unaltered. Unaltered separates allow from a [rewrite](#rewrite), which changes the request. The [Claude Code hook reference](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) says that allow “skips the permission prompt”, subject to the exceptions described there.
+
+**Open:** The [product principles](product-principles.md#failure-behavior) say neutral output “is not an explicit permission grant”, and the [integration guide](integration-guide.md#work-with-the-agent-each-day) says “Native permissions still apply to every command that steering lets proceed”. Allow is defined as the hook's permitting response. What a host then does with an allow response, and whether steering should ever return it where the host would otherwise have asked, remain to be reconciled. The normal permissions wording in [Challenge](#challenge) and [Fail open / fail closed](#fail-open--fail-closed) is part of the same reconciliation.
+
 ## Ask
+
+A PreToolUse response action. The [Claude Code hook reference](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) says ask “prompts the user to confirm”.
 
 **Definition pending.**
 
@@ -26,7 +36,7 @@ This glossary covers command-steering's rule outcomes and the terms around them.
 
 ## Challenge
 
-A challenge requires the agent to give a justification for why it reached for a command. This requirement is separate from what happens once the justification is given; the rule's author chooses that outcome:
+A challenge is the requirement that the agent give a justification for why it reached for a command. It is the requirement itself, separate from what happens once the justification is given. Once justified, the challenge resolves the hook to allow, ask or deny, as the rule's author chooses:
 
 | Outcome | What happens once justified                    | Failure direction                |
 | ------- | ---------------------------------------------- | -------------------------------- |
@@ -46,17 +56,35 @@ The integration guide's “block unless justified” example and the founding do
 
 > Review steering events by rule and outcome, including original/canonical/proposed command, host/surface/session, cwd and unknown facts, and justification. These records describe decisions, not proof of execution. Logging is best-effort and independent of verdicts. — [Integration guide](integration-guide.md#adjust-the-rules-as-you-learn)
 
+## Deny
+
+A PreToolUse response action. The [Claude Code hook reference](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) says deny “prevents the tool call”. See [Hard deny](#hard-deny) and the deny row in [Challenge](#challenge).
+
+**Definition pending.**
+
 ## Fail open / fail closed
 
 These describe what happens when the engine is running but cannot decide at all, for example because input is too large, evaluation timed out, or input could not be parsed. Fail open means the command proceeds under normal host permissions. Fail closed means the command does not proceed on the agent's say-so. Neither is silent: the agent is told the rule could not be checked, and the event is recorded, on the same [best-effort basis](integration-guide.md#adjust-the-rules-as-you-learn) as every decision record.
 
-**Open:** A total engine outage is a different case, where the shim returns [neutral output](product-principles.md#failure-behavior) and can tell the agent nothing; what steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) currently say “Engine failure must fail open”; this glossary distinguishes a running engine that cannot decide, where the direction follows the rule, from an unavailable engine, where it is not settled. The principles will be reconciled when that is decided.
+| Outcome                          | Failure direction                |
+| -------------------------------- | -------------------------------- |
+| Nudge                            | Fails open.                      |
+| Challenge that resolves to allow | Fails open.                      |
+| Challenge that resolves to ask   | Fails closed.                    |
+| Challenge that resolves to deny  | Fails closed (proposed default). |
+| Hard deny                        | Fails closed.                    |
+
+**Open:** In a total engine outage, the shim cannot know which rules exist; it returns [neutral output](product-principles.md#failure-behavior) and can tell the agent nothing. What steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) say “Engine failure must fail open”; for a running engine, that conflicts with hard denies and challenges that resolve to ask, which fail closed. The principles will be reconciled separately.
 
 **Proposed default:** When failing closed and no person is present to answer, the command is refused and the agent is told to report it.
 
 ## Hard deny
 
-**Definition pending.**
+A hard deny is a rule outcome that resolves the hook to deny whatever justification comment the command carries. No justification is requested or considered; a marker naming the rule changes nothing. A [challenge](#challenge) that resolves to deny instead asks for the justification first, in order to record it.
+
+Following [every block points somewhere](product-principles.md#every-block-points-somewhere), a hard deny's message says what to stop, what to report to the operator, and whether independent work can continue. The integration guide's [Respect a hard deny](integration-guide.md#respect-a-hard-deny) example shows this.
+
+When a hard deny rule cannot be evaluated because input is too large, evaluation timed out, input could not be parsed, or its predicate errored, the command does not proceed: a hard deny fails closed.
 
 > A hard deny means this plugin offers no agent-controlled exception, not that the environment makes circumvention impossible. — [Product principles](product-principles.md#what-we-are-not-solving-for)
 
@@ -88,9 +116,11 @@ It names one rule; its reason applies to the submitted input only, not the sessi
 
 ## Nudge
 
-A nudge is a [rule](../AGENTS.md#glossary) outcome where the command runs exactly as submitted and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
+A nudge is a [rule](../AGENTS.md#glossary) outcome that resolves the hook to [allow](#allow), with advice: the request proceeds unaltered and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
 
-The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. A nudge grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of the command that already ran. A nudge is a rule whose failure to fire harms nothing, so it fails open.
+The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of that request. A nudge is a rule whose failure to fire harms nothing, so it fails open.
+
+**Open:** The permission implications of allow are discussed in [Allow](#allow).
 
 A warning that expects the agent to stop and reconsider is a challenge; a silent change to the command is a rewrite; a question to a person is an ask. None is a nudge.
 
