@@ -28,7 +28,7 @@ A rule resolves the hook to one of three host outcomes: allow, ask or deny.
 
 ## Challenge
 
-A challenge requires the agent to give a justification for why it reached for a command. Once justified, a challenge resolves the hook to allow, ask or deny, as the rule's author chooses:
+A challenge is the requirement that the agent give a justification for why it reached for a command. It is the requirement itself, separate from what happens once the justification is given. Once justified, the challenge resolves the hook to allow, ask or deny, as the rule's author chooses:
 
 | Outcome | What happens once justified                    | Failure direction                |
 | ------- | ---------------------------------------------- | -------------------------------- |
@@ -60,7 +60,7 @@ These describe what happens when the engine is running but cannot decide at all,
 | Challenge that resolves to deny  | Fails closed (proposed default). |
 | Hard deny                        | Fails closed.                    |
 
-**Open:** In a total engine outage, the shim cannot know which rules exist and returns [neutral output](product-principles.md#failure-behavior); what steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) say “Engine failure must fail open”; for a running engine, that conflicts with hard denies and challenges that resolve to ask, which fail closed. The principles will be reconciled separately.
+**Open:** In a total engine outage, the shim cannot know which rules exist; it returns [neutral output](product-principles.md#failure-behavior) and can tell the agent nothing. What steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) say “Engine failure must fail open”; for a running engine, that conflicts with hard denies and challenges that resolve to ask, which fail closed. The principles will be reconciled separately.
 
 **Proposed default:** When failing closed and no person is present to answer, the command is refused and the agent is told to report it.
 
