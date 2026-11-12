@@ -67,6 +67,7 @@ glossary are in the ecosystem map in [AGENTS.md](./AGENTS.md).
 - [Product principles](./docs/product-principles.md): what command-steering is for and the
   decisions behind it.
 - [Integration guide](./docs/integration-guide.md): the intended end-to-end experience, per host.
+- [Glossary](./docs/glossary.md): command-steering's terms for rule outcomes and the terms around them.
 - [Tooling](./docs/tooling.md): how the repository's build, checks and release gates work.
 - [AGENTS.md](./AGENTS.md): repository instructions and the ecosystem map.
 - [CONTRIBUTING.md](./CONTRIBUTING.md): how to propose and land a change.
