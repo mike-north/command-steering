@@ -48,10 +48,8 @@ in `mike-north/command-steering` only:
 The workflow uses the three sub-actions of `changesets/action` (select-mode, version, publish), each
 pinned to the v2.1.2 commit. It grants no permissions by default; only the publish job has the `npm`
 environment and `id-token: write`, and no npm token is configured. Every job runs
-`pnpm check:release` before its action. The version commit is made through the GitHub API, which
-cannot write executable files; the version script touches only manifests, changelogs, changesets and
-the lockfile, and a test fails if any of those is tracked as executable. If a version step ever
-rewrites an executable file, set `push-with-git-cli: true` on the version action.
+`pnpm check:release` before its action. The version commit is pushed with the git CLI (`push-with-git-cli: true`), because the version step
+may rewrite executable files and the GitHub API commit path cannot write them.
 
 The npm environment and trusted publisher are configured when a package exists. `scripts/release-workflow.test.ts`
 checks the workflow, the Changesets configuration and the no-public-package behavior.

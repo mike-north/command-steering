@@ -178,28 +178,13 @@ await test("the version job runs version-packages with the 0.x gates around chan
   );
 });
 
-await test("the version commit writes no executable file, so the API commit path suffices", () => {
-  // changesets/action's GitHub API commit path cannot write executable files; the version script
-  // only touches manifests, changelogs, changesets and the lockfile.
-  const parts = String(scripts["version-packages"]).split(" && ");
-  assert.deepEqual(parts, [
-    "pnpm check:release",
-    "changeset version",
-    "pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile",
-    "pnpm check:release",
-  ]);
-  const listing = spawnSync("git", ["ls-files", "-s"], { encoding: "utf8" });
-  assert.equal(listing.status, 0);
-  const writable =
-    /(^|\/)(package\.json|CHANGELOG\.md|pnpm-lock\.yaml)$|^\.changeset\//;
-  const executable = listing.stdout
-    .split("\n")
-    .filter((line) => line.startsWith("100755 "))
-    .map((line) => line.split("\t")[1] ?? "")
-    .filter((path) => writable.test(path));
-  assert.deepEqual(executable, []);
-  const input = record(actionStep(record(jobs.version), "version").with);
-  assert.equal(input["push-with-git-cli"], undefined);
+await test("the version commit is pushed with the git CLI; publish does not need it", () => {
+  // The version step may rewrite executable files, which the GitHub API commit path cannot write.
+  // Tags carry no file modes, so publish keeps creating them through the API.
+  const version = record(actionStep(record(jobs.version), "version").with);
+  const publish = record(actionStep(record(jobs.publish), "publish").with);
+  assert.equal(version["push-with-git-cli"], true);
+  assert.equal(publish["push-with-git-cli"], undefined);
 });
 
 await test("publish runs the release guard and creates git tags and GitHub Releases", () => {
@@ -234,7 +219,10 @@ await test("changeset config: GitHub changelog for this repository, private pack
   assert.equal(devDependencies["@changesets/cli"], "3.0.3");
 });
 
-await test("no public package: version plans nothing and publish reaches neither registry nor tags", async () => {
+// Fixture with only a private root package: Changesets has nothing to publish or version, and its
+// CLI makes no registry or git client call. This shows the CLI's behavior, not this repository's
+// manifests.
+await test("changeset publish and version are inert in a workspace with only a private root", async () => {
   await mkdir(".tmp", { recursive: true });
   const root = await mkdtemp(resolve(".tmp/release-workflow-"));
   try {
