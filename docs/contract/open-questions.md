@@ -27,10 +27,12 @@ that mapping and the toolfab migration disagree.
    forward, and model-backed matching last or cut; or the existing step order. Recommendation: the
    smaller slice, because shadow mode and records are what let each existing hook be retired
    safely.
-5. **The evaluator's maintenance.** cel-js has a small maintainer base, and its last commit was
-   about four and a half months before this draft. Options: accept it, with the exact version pin
-   and the [conformance gate](matching.md#conformance-gate); or vendor a fork. Recommendation: accept
-   it with the pin and the gate.
+5. **The evaluator's maintenance.** cel-js had 10 open issues when this draft was written, 9 of them
+   with no maintainer response, including eight conformance bugs filed in the previous six weeks.
+   No issue had a maintainer response after the 8.0.0 release, so fixes the engine needs will
+   likely be carried locally. Options: accept it, with the exact version pin and the
+   [conformance gate](matching.md#conformance-gate), carrying shims or patches locally; or vendor a
+   fork. Recommendation: accept it with the pin and the gate, and carry shims or patches locally.
 
 ## Which existing hooks this contract can express
 
@@ -67,7 +69,8 @@ sh-analysis.
   the last stage. Should sh-analysis identify pipelines, for rules about a command's final stage?
 - **Assignments.** Only the number of `NAME=value` prefixes is known. Should their names (and
   static values) be facts, for rules such as one that pins a runtime version through an
-  environment variable?
+  environment variable? If so, they are a list of `{ name, value }` entries, never a map keyed by
+  name ([keys never come from the command](rule-context.md#keys-never-come-from-the-command)).
 - **Embedded programs.** For `bash -c '…'` the effective command is unknown (`embedded-command`).
   Should the embedded program be parsed and analyzed as its own input, and in which layer?
 - **Unparsed input.** When sh-ast cannot parse the input, no rule runs. Should rules instead see an

@@ -144,6 +144,38 @@ check, so the engine supplies every field of every object, and a predicate can t
 without `has()`. `Word.text` and `Word.reason` are the exception: exactly one is present,
 selected by `static`, and a predicate tests `static` before reading either.
 
+## Keys never come from the command
+
+**Proposed default:** every object in the context has a fixed set of keys, defined by this
+contract. The context never exposes a map whose keys come from the command or its environment, such
+as environment variable names, assignment names or option names. Words of the command are always
+values (`Word.text`), never keys.
+
+When a later context version adds data of that kind, it is a list of `{ name, value }` entries, and
+a rule tests it with a macro:
+
+```cel
+site.assignmentList.exists(e, e.name == "NODE_VERSION" && e.value == "20")
+```
+
+A rule that needs a direct lookup uses `exists` over the list, never `in` or field selection on a
+map. (`assignmentList` is an illustration of the shape, not a field of context version 1.)
+
+The reason is that the evaluator fails on some keys a map can hold. Given a map with an own key
+named `constructor`, cel-js raises an error where the CEL specification gives an answer. A
+predicate that raises an error contributes nothing, because steering fails open. If the command
+could choose a map's keys, adding one such key would switch off every rule that reads the map.
+
+The general requirement: an evaluation error caused by input whose shape the command controls must
+not be a cheap way to switch a rule off. The contract meets it in three ways:
+
+- the context's shape above leaves the command no keys to choose;
+- every per-rule evaluation error is recorded in the
+  [decision record](decision-records.md#decision-record) (`outcome: "error"`, with the error
+  class), so errors tied to particular inputs are visible;
+- the evaluator's [conformance gate](matching.md#conformance-gate) includes adversarial fact
+  shapes.
+
 ## Environment facts
 
 **Proposed default:** predicates may read exactly these three facts about the environment. Each is

@@ -105,7 +105,9 @@ Neutral output is not an explicit permission grant. The message layout follows t
 
 Steering fails open everywhere. No failure blocks a command on its own: an evaluator error, a
 timeout, an unreadable or invalid rule, or a daemon that can't be reached at most removes steering's
-contribution, and the command goes on to the host's ordinary permissions.
+contribution, and the command goes on to the host's ordinary permissions. Because a failure removes
+a rule's contribution, the command must not be able to cause one cheaply; see
+[keys never come from the command](rule-context.md#keys-never-come-from-the-command).
 
 | Failure                                                       | Effect                                                                                               |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |

@@ -163,14 +163,44 @@ subset: the [environment](#the-cel-environment) lists only what passes it. A rul
 function outside it fails `validate`. Upgrading the pinned cel-js version, or the bundled celscript
 compiler, requires the gate to pass again.
 
+The gate's corpus must include, at least:
+
+- every function, macro and operator the environment lists, over static words, non-static words,
+  `null` facts and empty lists;
+- adversarial fact shapes: words whose text is `constructor`, `__proto__`, `prototype`, empty, or
+  very long; the largest contexts the [context bounds](#limits) allow; and maps with own keys named
+  `constructor`, `__proto__` and `prototype`. The context has no such maps
+  ([keys never come from the command](rule-context.md#keys-never-come-from-the-command)); the
+  case stays as a regression guard;
+- `exists` and `all` over an empty list literal (`[].all(x, x > 0)`), which cel-js rejects while
+  the oracle answers, alongside the same macros over an empty list taken from the context, which
+  both evaluators handle.
+
 Known differences, all handled by the environment above: cel-js does not provide the global
 `matches`, the three-argument `replace` or `charAt` (registered by the engine), cannot register the
 namespaced `math.*` or `strings16.*` functions (not available), and rejects a comparison of an
 integer literal with a double literal (`1 == 1.0`), which context fields, being dynamic, do not
 trigger.
 
-**Known evaluator issues:** pending a review of the evaluator's open issue tracker. Any issue that
-affects the supported subset will be listed here.
+### Known evaluator issues
+
+The cel-js issue tracker had 10 open issues when this draft was written. These are the ones that
+touch rule predicates, and how the contract handles each:
+
+| Issue                                                                                                                | Effect                                                                                                                                                                              | Handling                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [#106](https://github.com/marcbachmann/cel-js/issues/106)                                                            | A macro over an empty list literal raises an error.                                                                                                                                 | In the gate corpus. A macro applied to an empty list literal fails `validate` (`cel/unsupported`).                                              |
+| [#111](https://github.com/marcbachmann/cel-js/issues/111)                                                            | Map literals lose `constructor`, `__proto__` and `prototype` keys and turn integer and boolean keys into strings. A map in the input with an own `constructor` key raises an error. | The context has no command-derived keys. A map literal with a non-string key or one of those three keys fails `validate` (`cel/unsupported`).   |
+| [#104](https://github.com/marcbachmann/cel-js/issues/104)                                                            | `has()` on a field of a map literal raises an error.                                                                                                                                | `has()` on a map literal fails `validate` (`cel/unsupported`). Predicates have no need for `has()` on context fields, which are always present. |
+| [#112](https://github.com/marcbachmann/cel-js/issues/112)                                                            | A map literal with a repeated key keeps the last value instead of raising an error.                                                                                                 | A repeated map literal key fails `validate` (`cel/unsupported`).                                                                                |
+| [#105](https://github.com/marcbachmann/cel-js/issues/105)                                                            | Integer overflow is not reported.                                                                                                                                                   | No effect on context facts, which are small counts and indexes.                                                                                 |
+| [#101](https://github.com/marcbachmann/cel-js/issues/101), [#109](https://github.com/marcbachmann/cel-js/issues/109) | Cross-type equality ignores registered overloads; serialization mis-escapes some Unicode.                                                                                           | No effect: the engine registers no custom types and does not serialize expressions.                                                             |
+
+Two behaviors that matter more are not tracked as issues: the missing global `matches`, `replace`
+and `charAt`, handled by the [registered functions](#the-cel-environment), and a regular expression
+that never finishes, handled by [isolation](#isolation-and-deadline). Recent issues are conformance
+reports that had no response when this draft was written, so the contract assumes that any fix the
+engine needs is carried as a local shim or patch, checked by the gate.
 
 ### Failure surface
 
