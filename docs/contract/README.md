@@ -23,6 +23,8 @@ rules for, and allw optionally puts a question in front of a person.
 
 ## Sections
 
+Each section has a stable path that other repositories can cite once the contract is accepted.
+
 | Section                                                                | Covers                                                                                                 |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | [Rule context](rule-context.md)                                        | The typed value a predicate sees: command sites, words, wrappers, environment facts, custom wrappers.  |
@@ -63,9 +65,12 @@ These are outside this contract:
 - **Identity and organization allowlists.** **Proposed default:** a check such as "may this account
   write to this organization" depends on who is acting and where, not on command syntax, and stays
   with the host's permissions and allw. Steering does not grow an allowlist.
-- **Tool approval.** Steering checks that a registered rule's tools are still the files their
-  registrant vouched for ([readiness](readiness.md)). Staging, approving and vetting tools stay with
-  the registrant.
+- **Tool approval and assessment.** Steering checks that a registered rule's tools are still the
+  files their registrant vouched for ([readiness](readiness.md)). Staging, approving and vetting
+  tools stay with the registrant, and assessing what an executable does and whether it is ready
+  to run is toolprep's, which a registrant such as toolfab consumes. The boundary is at the rule
+  file: `validate` checks a rule's shape (schema, predicate, anchoring, wrapper-awareness), never
+  the tool a rule points to.
 
 **Proposed default:** once the engine exists, steering owns all matching and redirect decisions for
 shell commands. Tools that today run their own redirect hooks, such as toolfab, register rules

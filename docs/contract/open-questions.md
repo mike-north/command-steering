@@ -94,7 +94,8 @@ sh-analysis.
   the command word? Both appear in existing hooks.
 - **An `ask` action.** Identity and organization allowlists stay outside steering (see
   [scope](README.md#scope)). Does any rule still need an `ask` action, delivered through allw with a
-  bounded wait, or does deny with a useful exit cover every case?
+  bounded wait, or does deny with a useful exit cover every case? An `ask` action would also add a
+  verdict to decision records, which a registrant's analysis of asked commands would read.
 - **The `git -C` rewrite.** The founding design's seed rule rewrites `git <args>` to
   `git -C <repository> <args>`. A common steering rule forbids `git -C`, because it stops commands
   from matching pre-approved permission patterns such as `git status`. Should the seed rule be
