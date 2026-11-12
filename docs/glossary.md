@@ -36,9 +36,7 @@ A challenge requires the agent to give a justification for why it reached for a 
 
 A challenge that resolves to deny exists to obtain the explanation: the record of why agents reach for the command is the point. A missing or empty justification is not a failure; the command is declined and the agent is shown how to retry.
 
-**Proposed default:** A challenge that resolves to deny fails closed.
-
-A challenge reads the same to the agent whatever it resolves to: the agent is asked for a justification and is not told the outcome in advance. When a justified command is denied, the denial says so plainly and says that denial is a rare outcome for a challenge, so the agent does not conclude that justifying is pointless. It also says what to stop, what to report, and whether independent work can continue, following the rule that [every block points somewhere](product-principles.md#every-block-points-somewhere). The justification is recorded either way; obtaining it is the purpose of a challenge that resolves to deny.
+A challenge reads the same to the agent whatever it resolves to: the agent is asked for a justification and is not told the outcome in advance. When a justified command is denied, the denial says so plainly and says that denial is a rare outcome for a challenge, so the agent does not conclude that justifying is pointless. It also says what to stop, what to report, and whether independent work can continue, following the rule that [every block points somewhere](product-principles.md#every-block-points-somewhere). The justification is recorded either way.
 
 The integration guide's “block unless justified” example and the founding docs' “justified block” are challenges that resolve to allow. See [product principles](product-principles.md) and the [integration guide](integration-guide.md#justify-an-exceptional-call).
 
@@ -92,7 +90,7 @@ It names one rule; its reason applies to the submitted input only, not the sessi
 
 A nudge is a [rule](../AGENTS.md#glossary) outcome where the command runs exactly as submitted and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
 
-The advice must reach the model; on a host where an allow reason is not model-visible, it is added context. If the host cannot deliver it, no nudge happened. A nudge grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of the command that already ran. A nudge is a rule whose failure to fire harms nothing, so it fails open.
+The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. A nudge grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of the command that already ran. A nudge is a rule whose failure to fire harms nothing, so it fails open.
 
 A warning that expects the agent to stop and reconsider is a challenge; a silent change to the command is a rewrite; a question to a person is an ask. None is a nudge.
 
