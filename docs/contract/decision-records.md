@@ -32,10 +32,14 @@ operating system's cryptographically secure random source. It lives at
 report, does not share the key with it. Without the key, the digest of a short or guessable command
 or reason can be recovered by trying candidates.
 
-- The first process that needs the key creates it with `O_CREAT | O_EXCL`, writes it, and closes
-  it. A process whose create fails because the file exists reads the file instead. Every process
-  then re-reads the file and uses what it holds, so the daemon and a cold engine process that start
-  together end with one key.
+- A process that finds no key creates one under a temporary name in the same directory with
+  `O_CREAT | O_EXCL`, writes the 32 bytes, and closes it. It then publishes the key with `link()`
+  to `records.key`, which fails when `records.key` already exists, and removes the temporary file
+  either way. It then reads `records.key` and uses what it holds. `records.key` therefore never
+  exists partly written, and the daemon and a cold engine process that start together end with one
+  key.
+- A process that reads fewer than 32 bytes from `records.key` treats the key as absent and retries
+  once; if it still has no complete key, it writes `null` digests.
 - A key that is missing is created again. Digests made with the new key don't equal earlier ones,
   so repeats are counted only within one key's lifetime; nothing else changes. Deleting the key is
   how a person rotates it.

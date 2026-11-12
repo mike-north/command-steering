@@ -214,6 +214,39 @@ sh-analysis.
   model. The integration guide's open host items decide how each adapter delivers a nudge; this
   contract assumes model-visible context.
 
+## Known limits
+
+Limits of this draft's design that are accepted for now, with what each costs.
+
+- **Windowed classification is conservative.** `validate` recognizes `args` and `argv` only when a
+  predicate uses them directly. It does not see through a `cel.bind` alias, which celscript emits
+  for every `const`, or accept `size(site.args)` outside a comprehension. Such a predicate is not
+  [windowed](rule-context.md#windows), so it is cut at 128 words and unchecked on longer commands.
+  Two of the examples, `cargo-publish-check` and `hunk-session-repo`, bind `args` this way.
+- **Errors across windows.** A window whose evaluation raises an error makes the rule `error` for
+  that site, as any evaluation error does, even where CEL's `exists` over the whole list would have
+  been true. That is more restrictive than the whole-list answer, so it never lets a command past a
+  rule.
+- **Transfer cost near the largest context.** Copying the largest context the bounds allow took a
+  median of 12 ms and a 99th percentile of 98 ms in the
+  [measurements](appendix-evaluator-measurements.md#iteration-cost), so a pathological input can
+  spend most of the [engine budget](evaluation.md#deadline) before any rule runs and leave
+  candidates `not-evaluated`. Ordinary contexts copy in about 2 to 3 ms.
+- **The unanalyzable-input guard is lexical.** It finds anchor names that are spelled out. A name
+  produced by a variable, a glob, brace expansion, `eval` or command substitution is not found,
+  the same limit analyzable input has. An anchor mentioned in heredoc text or in quotes is found,
+  and costs one rewritten command.
+- **`git-no-verify` is not prefix-safe.** Its cluster test has an unbounded quantifier, so one word
+  longer than 4,096 characters, such as a long inline commit message, leaves the rule unchecked and
+  costs one rewritten command under the proposed default. A bounded cluster test would make it
+  prefix-safe but miss very long clusters.
+- **The cost estimate is typical-case.** Single runs above the deadline happen (28 ms in the
+  measurements). The one retry absorbs an isolated one; two in a row decline the command under the
+  proposed default.
+- **The synthetic corpus is finite.** `cel/raises` can't prove that a predicate never raises. An
+  input shape outside the corpus can still make a rule `error` and, under the proposed default,
+  decline the command until the rule is fixed.
+
 ## Follow-up
 
 - The release workflow's build will need read access to GitHub Packages to fetch celscript at build

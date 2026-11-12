@@ -174,8 +174,10 @@ lexically for the anchors of the `deny` and `block` rules loaded in `enforce` mo
 on the raw text, the one place the engine reads it (predicates never do), so that the guard keeps
 the anchored property of [unchecked rules](#unchecked-rules) without a syntax tree:
 
-- the text is scanned after removing every `'`, `"` and `\`, so that `g''it` and `g\it` are seen
-  as `git`, as the analyzer would resolve them;
+- the text is scanned after deleting each backslash that is followed by a newline, together with
+  that newline, and then removing every other `'`, `"` and `\`, so that `g''it`, `g\it` and `g\`
+  followed by a newline and `it` are all seen as `git`, as the shell would join and resolve them.
+  The guard's tests include each of these three forms;
 - an anchor is found when its value appears as a whole token: preceded by the start of the text,
   white space or one of ``/ ; & | ( ) < > ` $ { } =``, and followed by the end of the text, white
   space or one of those characters other than `/`;

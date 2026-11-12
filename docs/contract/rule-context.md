@@ -249,15 +249,22 @@ windowed, because each is combined over all windows before the `&&`.
 **Proposed default.** `validate` marks a predicate **prefix-safe** when it reads a word's `text`,
 `effective.text`, a wrapper entry or a construct's name only:
 
-- with `==`, `!=` or `in` against string literals shorter than 4,096 characters;
+- with `==`, `!=` or `in` against string literals shorter than 4,095 characters;
 - with `startsWith` and such a literal;
-- with `size(…)` compared to a constant smaller than 4,096;
-- with `matches` and a pattern whose longest possible match is shorter than 4,096 characters,
+- with `size(…)` compared to a constant smaller than 2,048;
+- with `matches` and a pattern whose longest possible match is shorter than 4,095 characters,
   which needs a pattern with no unbounded quantifier.
 
-Each of these gives the same answer on a word's first 4,096 characters as on the whole word. For a
-prefix-safe predicate, a longer word is therefore given as its first 4,096 characters, and the
-site is not cut by it. For any other predicate the word is `{ static: false, reason: "oversized" }`
+A longer word is cut at a code point boundary: it keeps its longest prefix of at most 4,096 UTF-16
+code units that does not split a surrogate pair, which is 4,095 or 4,096 units. The bounds above
+follow from that. The literal and pattern bounds stay below the shortest such prefix. CEL's
+`size` counts code points, not UTF-16 units, and a prefix of 4,095 or more units holds at least
+2,048 code points, so a constant smaller than 2,048 compares the same way on the prefix as on the
+whole word; a word of 3,000 characters outside the Basic Multilingual Plane, for example, has
+`size` 3,000 and a prefix of `size` 2,048.
+
+Each of these gives the same answer on the cut word as on the whole word. For a prefix-safe
+predicate, a longer word is therefore given cut, and the site is not cut by it. For any other predicate the word is `{ static: false, reason: "oversized" }`
 and the site is cut. A long inline commit message (`git commit -m "<5,000 characters>"`) under a
 predicate that is not prefix-safe leaves the rule unchecked; the
 [message](evaluation.md#unchecked-rules) tells the agent to pass the text from a file or a heredoc
