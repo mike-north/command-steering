@@ -10,6 +10,66 @@ It builds on the [product principles](../product-principles.md) and the
 command facts, celscript compiles predicates, toolfab owns the lifecycle of the tools it registers
 rules for, and allw optionally puts a question in front of a person.
 
+## How to read this proposal
+
+Read this section, then the [maintainer decisions](open-questions.md#decisions-for-the-maintainer),
+then any section a default below points to.
+
+**What the contract requires.** These are not up for choice in this draft:
+
+- **Predicates are CEL, authored in celscript.** A rule's predicate is a CEL expression over a
+  typed [rule context](rule-context.md) of parsed command facts, never raw command text. Rules are
+  written in celscript and compiled to CEL, or written in CEL directly
+  ([matching](matching.md)).
+- **Rules are registered as files and checked by `validate`.** A registrant writes one JSON
+  [rule file](rule-file.md) per rule into a scope's directory. The engine loads exactly what
+  [`validate`](registration.md#the-validate-command) accepts and refuses the rest, with a reason.
+- **Readiness is checked within a bounded window.** A rule that points to a tool applies only while
+  that tool is the file its registrant vouched for, checked by hash within a
+  [freshness window](readiness.md#the-freshness-check).
+- **Decisions are recorded as JSON Lines, redacted by default.** Each decision is one
+  [record](decision-records.md) line, holding the command's shape and a keyed digest rather than
+  its text unless full text is turned on.
+- **Scopes combine, and the most restrictive verdict wins.** Rules from user, project and local
+  [scope](scopes.md) apply together; `deny` outranks `block`, then `rewrite`, `nudge` and
+  `continue`.
+
+**Proposed defaults.** Each is this draft's choice where nothing has settled it yet:
+
+- Rule files: the [`enforce` mode default and registrant name prefixes](rule-file.md#top-level-fields),
+  [rewrites that always decline](rule-file.md#rewrite), [real exits on every block](rule-file.md#block),
+  and [file limits](rule-file.md#limits).
+- Matching: the [registered functions](matching.md#the-cel-environment),
+  [limits](matching.md#limits), the [cost estimate](matching.md#cost),
+  the [regular-expression subset](matching.md#regular-expressions),
+  [bundled compilation](matching.md#compiling-a-rule), [hand-written CEL](matching.md#hand-written-cel),
+  [the evaluator](matching.md#the-evaluator),
+  [isolation, deadline and retry](matching.md#isolation-and-deadline) and the
+  [rule cache](matching.md#rule-cache).
+- Rule context: [keys never from the command](rule-context.md#keys-never-come-from-the-command),
+  [bounds](rule-context.md#bounds), [windows](rule-context.md#windows),
+  [long words](rule-context.md#long-words), [environment facts](rule-context.md#environment-facts),
+  [custom wrappers](rule-context.md#custom-wrappers) and [versioning](rule-context.md#versioning).
+- Registration: [scope directories, the local scope's key and the project root](registration.md#directories),
+  and [the synthetic corpus](registration.md#synthetic-corpus).
+- Evaluation: [candidate selection over the whole wrapper chain](evaluation.md#pipeline),
+  [justification](evaluation.md#justification), [suggestions and rewrites](evaluation.md#suggestions-and-rewrites),
+  [unchecked rules failing closed, and their messages](evaluation.md#unchecked-rules),
+  [unanalyzable input and its lexical guard](evaluation.md#unanalyzable-input), and
+  [the deadline](evaluation.md#deadline).
+- Readiness: [the freshness check](readiness.md#the-freshness-check) and
+  [no message when a rule is not ready](readiness.md#rendering-when-a-rule-is-not-ready).
+- Records: [where records go](decision-records.md#where-records-go),
+  [the digest key](decision-records.md#digest-key), [justification reasons under shape](decision-records.md#shape)
+  and [settings](decision-records.md#settings).
+- Scope of the contract: [parsed facts only, no allowlists, and steering owning redirects](#scope).
+
+**Decisions left to the maintainer** are listed in
+[open questions](open-questions.md#decisions-for-the-maintainer), each with options and a
+recommendation. The one that most changes behavior is
+[evaluation failure](open-questions.md#evaluation-failure): whether a deny that couldn't be checked
+still applies.
+
 ## Conventions
 
 - **"The contract requires"** marks a settled requirement. Unmarked normative text is a requirement
