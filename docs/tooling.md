@@ -30,6 +30,30 @@ including dependency, fixed-group, and prerelease behavior. It validates the cur
 requiring Git history or changed-package release eligibility. An empty next plan is valid, including
 after Version Packages consumes the changesets. There is no override for the 0.x boundary.
 
+## Releases
+
+Releases flow through Changesets and `.github/workflows/release.yml`, which runs on pushes to `main`
+in `mike-north/command-steering` only:
+
+1. Pending changesets on `main` make the workflow open or update a "Version Packages" pull request.
+   It runs `pnpm version-packages`: the 0.x gates, `changeset version`, a lockfile refresh, and the
+   gates again.
+2. Merging that pull request makes the workflow publish every unpublished public package to npm. It
+   runs `pnpm release` (build, `pnpm check`, `pnpm test`, the 0.x gates, a clean-tree check, then
+   `changeset publish`), pushes one git tag per published package and creates a GitHub Release for each.
+3. With no pending changesets and no unpublished public package, no mode is selected and the workflow
+   does nothing. Private packages are neither versioned nor tagged by Changesets. This is the state
+   today: no public package exists.
+
+The workflow uses the three sub-actions of `changesets/action` (select-mode, version, publish), each
+pinned to the v2.1.2 commit. It grants no permissions by default; only the publish job has the `npm`
+environment and `id-token: write`, and no npm token is configured. Every job runs
+`pnpm check:release` before its action. The version commit is pushed with the git CLI (`push-with-git-cli: true`), because the version step
+may rewrite executable files and the GitHub API commit path cannot write them.
+
+The npm environment and trusted publisher are configured when a package exists. `scripts/release-workflow.test.ts`
+checks the workflow, the Changesets configuration and the no-public-package behavior.
+
 ## Future package API reports and documentation
 
 This private workspace root contains only development scripts and has no programmatic API to

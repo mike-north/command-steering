@@ -31,7 +31,8 @@ Run all of them before pushing. Tooling details are in [docs/tooling.md](docs/to
 
 A change to a publishable package's behavior or types needs a changeset: run `pnpm changeset` and
 choose `patch` or `minor`. Documentation, tooling, and CI changes do not need one. No publishable
-package exists yet.
+package exists yet. Maintainers release by merging the "Version Packages" pull request that
+Changesets opens; see [docs/tooling.md](docs/tooling.md#releases).
 
 ## Versions stay in 0.x
 
