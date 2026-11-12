@@ -103,6 +103,24 @@ The first two are inside the [pattern subset](matching.md#regular-expressions): 
 of branching factor on 4,096 characters. The last three are outside it, and grow with the square of
 the word's length.
 
+Further runs on the same machine, Node and cel-js version, timed per evaluation over repeated runs
+after warmup, for the [cost estimate](matching.md#cost) and the
+[deadline and retry](matching.md#isolation-and-deadline):
+
+| Predicate or operation                                                                        | Runs | p50     | p99    | Max    |
+| --------------------------------------------------------------------------------------------- | ---- | ------- | ------ | ------ |
+| `exists` over 127 words of 4,096 characters, body `size(a.text + a.text) < 0`                 | 200  | 3.4 ms  | 40 ms  | 63 ms  |
+| The same with 40 operands to `+`                                                              | 30   | 161 ms  | 446 ms | 446 ms |
+| `exists` over 127 words, body `a.text in [256 string literals]`                               | 200  | 0.39 ms | 2.0 ms | 3.3 ms |
+| `exists` over 128 words of 4,096 characters, `matches` with branching factor 15 (3,968 units) | 500  | 0.45 ms | 1.8 ms | 28 ms  |
+| `structuredClone` of 64 sites × 128 words of 20 characters                                    | 50   | 2.4 ms  | 2.9 ms | 2.9 ms |
+| `structuredClone` of 64 sites × 128 words of 4,096 characters                                 | 10   | 12 ms   | 98 ms  | 98 ms  |
+
+String `+` copies its operands, which is why the cost estimate charges it by operand size. The
+regular-expression row is the estimate working as intended at the median and 99th percentile, with
+single outliers well above the deadline. In plain V8 on one 4,096-character word, `^x|a*b`, whose
+second branch is unanchored, took 8.3 ms, and `^x|^a*b` took 0.003 ms.
+
 ## Conformance
 
 Of 34 cases compiled from celscript sources, cel-js agreed with the hand-derived expected value in

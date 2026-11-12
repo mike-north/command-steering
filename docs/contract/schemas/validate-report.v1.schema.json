@@ -66,6 +66,8 @@
         "anchors",
         "cost",
         "readsCommands",
+        "windowed",
+        "prefixSafe",
         "mode",
         "findings",
         "readiness"
@@ -103,6 +105,14 @@
         },
         "readsCommands": {
           "description": "Whether the predicate reads commands or uncertainties; null when unknown or for a settings file.",
+          "type": ["boolean", "null"]
+        },
+        "windowed": {
+          "description": "Whether the predicate is windowed (docs/contract/rule-context.md#windows); null when unknown or for a settings file.",
+          "type": ["boolean", "null"]
+        },
+        "prefixSafe": {
+          "description": "Whether the predicate is prefix-safe (docs/contract/rule-context.md#long-words); null when unknown or for a settings file.",
           "type": ["boolean", "null"]
         },
         "mode": {

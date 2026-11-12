@@ -10,7 +10,9 @@ How one decision is made, from the command the host reports to the response the 
 3. **Select candidates.** For each command site, the candidate rules are the loaded rules not in
    `disabled` [mode](scopes.md#rule-modes) whose [anchors](registration.md#anchoring) include the
    site's command name, its full effective command, one of its wrappers, or the reason its
-   effective command is unknown.
+   effective command is unknown. **Proposed default:** selection uses the site's whole wrapper chain and the full text of
+   its effective command, before any [bound](rule-context.md#bounds) applies, so a wrapper past the
+   eighth still makes its rules candidates.
 4. **Evaluate predicates**, once per candidate rule per site, in verdict order: deny rules over
    every site first, then block, rewrite and nudge. A rule matches the input when its predicate is
    true for at least one site. Each evaluation runs in a worker with a deadline
@@ -115,12 +117,12 @@ way past a deny rule than satisfying it.
 A rule is **unchecked** for a site when its anchor matched the site, so the rule was a candidate,
 but its result for that site was not established:
 
-| Cause           | When                                                                                                                                                     |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `truncated`     | The predicate was false, and the site has `truncated: true`, or the context has `truncated: true` and the predicate reads `commands` or `uncertainties`. |
-| `error`         | The predicate raised an [evaluation error](matching.md#failure-surface).                                                                                 |
-| `timeout`       | The evaluation passed its [deadline](matching.md#isolation-and-deadline).                                                                                |
-| `not-evaluated` | The [engine budget](#deadline) ran out before the evaluation, or before the readiness check of a rule that matched.                                      |
+| Cause           | When                                                                                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `truncated`     | The predicate was false, and the site is [cut](rule-context.md#bounds) for it, or the context has `truncated: true` and the predicate reads `commands` or `uncertainties`. |
+| `error`         | The predicate raised an [evaluation error](matching.md#failure-surface).                                                                                                   |
+| `timeout`       | The evaluation passed its [deadline](matching.md#isolation-and-deadline), and so did its retry.                                                                            |
+| `not-evaluated` | The [engine budget](#deadline) ran out before the evaluation, or before the readiness check of a rule that matched.                                                        |
 
 **Proposed default, pending a [maintainer decision](open-questions.md#decisions-for-the-maintainer):
 unchecked rules fail closed.** An unchecked `deny`, `block` or `rewrite` contributes its own
@@ -130,17 +132,35 @@ contributes a `nudge` instead of its own verdict.
 
 Whichever answer applies:
 
-- the agent-facing message names the rule and says it could not be checked, with the cause and
-  what makes the command checkable, for example
-  `command-steering [git-no-verify] could not be checked (the command has more than 128 words); split it into smaller commands`,
+- the agent-facing message names the rule and says it could not be checked, with the specific
+  cause and what makes the command checkable (table below), for example
+  `command-steering [git-no-verify] could not be checked (a word is longer than 4,096 characters); pass long text from a file or a heredoc`,
   followed by the rule's own message;
 - an unchecked block keeps its exits, so a justified retry still passes it;
 - an unchecked rewrite offers no replacement;
 - the decision record lists the rule with its cause as `outcome` and the verdict it contributed.
 
+**Proposed default:** the cause and remedy the message gives:
+
+| What was exceeded or failed                                        | Message cause and remedy                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| A word longer than 4,096 characters                                | "a word is longer than 4,096 characters; pass long text from a file or a heredoc"      |
+| More than 4,096 words, or more than 128 for a non-windowed rule    | "the command has more than N words; split it into smaller commands"                    |
+| More than 8 wrappers                                               | "the command has more than 8 wrappers; run it with fewer"                              |
+| More than 32 enclosing constructs                                  | "the command is nested more than 32 levels deep; flatten it"                           |
+| More than 64 commands or 16 uncertainties, for a rule reading them | "the input has more than 64 commands; split it"                                        |
+| `error`                                                            | "the rule failed while checking this command; report it to whoever maintains the rule" |
+| `timeout`                                                          | "checking took too long twice; retry the command"                                      |
+| `not-evaluated`                                                    | "steering ran out of time; retry the command, or split it if it is long"               |
+
 A rule is a candidate only when its anchor matched, so failing closed applies only where the
 program the rule is about is present in the input. Failures of the engine itself, such as a daemon
 that can't be reached, are not about any rule and stay fail-open (below).
+
+[Windows](rule-context.md#windows), [long words](rule-context.md#long-words), the
+[timeout retry](matching.md#isolation-and-deadline) and `validate`'s
+[synthetic corpus](registration.md#checks) narrow how often an ordinary command is unchecked. The
+cases that remain are listed in the [maintainer decision](open-questions.md#decisions-for-the-maintainer).
 
 ## Unanalyzable input
 
@@ -149,12 +169,32 @@ When sh-ast can't parse the input, or sh-analysis can't analyze it (`ShAnalyzeMa
 a candidate. Treating that as `continue` would let a construct the analyzer rejects, such as deep
 nesting, carry any command past every rule.
 
-**Proposed default, under the same maintainer decision:** when at least one `deny` or `block` rule
-is loaded in `enforce` mode, an unanalyzable input gets the verdict `block`, with the engine's own
-message
-`command-steering could not analyze this command (<cause>), so its rules could not be checked. Rewrite it as simpler commands in Bash syntax.`
-and no justification exit, because the marker itself can't be read. Under fail open, the same
-message is a `nudge`. The decision record has `analysis` set to the cause and no `rules` entries.
+**Proposed default, under the same maintainer decision:** an unanalyzable input is scanned
+lexically for the anchors of the `deny` and `block` rules loaded in `enforce` mode. The scan works
+on the raw text, the one place the engine reads it (predicates never do), so that the guard keeps
+the anchored property of [unchecked rules](#unchecked-rules) without a syntax tree:
+
+- the text is scanned after removing every `'`, `"` and `\`, so that `g''it` and `g\it` are seen
+  as `git`, as the analyzer would resolve them;
+- an anchor is found when its value appears as a whole token: preceded by the start of the text,
+  white space or one of ``/ ; & | ( ) < > ` $ { } =``, and followed by the end of the text, white
+  space or one of those characters other than `/`;
+- text containing `$'` or `$"`, whose quoting can spell a name in escapes, counts as containing
+  every anchor;
+- a rule anchored on the reason its effective command is unknown counts as found in every
+  unanalyzable input.
+
+When the scan finds an anchor, the input gets the verdict `block`, with the engine's own message
+`command-steering could not analyze this command (<cause>), so [<rule>] could not be checked. Rewrite it as simpler commands in Bash syntax.`
+and no justification exit, because the marker itself can't be read. When it finds none, the input
+gets `continue`, since no rule is about any program it could name. Under fail open, the block is a
+`nudge`. The decision record has `analysis` set to the cause and lists each found rule with outcome
+`not-evaluated`.
+
+The parser is the Bash variant, so zsh-only forms (`for f (a b) cmd`, `=(cmd)`, glob qualifiers)
+are the likeliest innocent inputs here. How often agents' commands fail to parse is not yet
+measured. Shadow mode records `analysis` for every decision, and that rate should be measured
+there before the [maintainer decision](open-questions.md#decisions-for-the-maintainer) is made.
 
 ## Failure behavior
 
@@ -164,19 +204,19 @@ removes steering's contribution, and the command goes on to the host's ordinary 
 Failures shaped by the input are [unchecked rules](#unchecked-rules) or
 [unanalyzable input](#unanalyzable-input), above.
 
-| Failure                                                       | Effect                                                                                               |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| sh-ast parse error, or a sh-analysis error                    | [Unanalyzable input](#unanalyzable-input).                                                           |
-| A site exceeds the [context bounds](rule-context.md#bounds)   | The site's facts are cut; a rule false over them is [unchecked](#unchecked-rules) (`truncated`).     |
-| A predicate raises an evaluation error for a site             | That rule is [unchecked](#unchecked-rules) for that site (`error`).                                  |
-| An evaluation passes its 5 ms deadline                        | The worker is replaced; that rule is [unchecked](#unchecked-rules) for that site (`timeout`).        |
-| The engine budget runs out                                    | Candidates not yet evaluated are [unchecked](#unchecked-rules) (`not-evaluated`).                    |
-| A rule file can't be read or fails validation                 | The file is [refused](registration.md#what-refused-means). Other rules apply.                        |
-| A required tool is missing, changed or unverified             | That rule contributes nothing ([readiness](readiness.md)). Other rules apply.                        |
-| The daemon can't be reached                                   | The shim falls back to a cold engine process within the deadline; past the deadline, neutral output. |
-| The daemon's reply is malformed or arrives after the deadline | The shim discards it and emits neutral output. Unvalidated bytes are never forwarded.                |
-| Node can't be started                                         | The shim emits neutral output.                                                                       |
-| A decision record can't be written                            | No effect on the verdict.                                                                            |
+| Failure                                                       | Effect                                                                                                                                             |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sh-ast parse error, or a sh-analysis error                    | [Unanalyzable input](#unanalyzable-input).                                                                                                         |
+| A site exceeds the [context bounds](rule-context.md#bounds)   | Where windows and long words don't cover it, the site is cut; a rule false over it is [unchecked](#unchecked-rules) (`truncated`).                 |
+| A predicate raises an evaluation error for a site             | That rule is [unchecked](#unchecked-rules) for that site (`error`).                                                                                |
+| An evaluation passes its 5 ms deadline                        | The worker is replaced and the evaluation retried once; a second timeout leaves that rule [unchecked](#unchecked-rules) for that site (`timeout`). |
+| The engine budget runs out                                    | Candidates not yet evaluated are [unchecked](#unchecked-rules) (`not-evaluated`).                                                                  |
+| A rule file can't be read or fails validation                 | The file is [refused](registration.md#what-refused-means). Other rules apply.                                                                      |
+| A required tool is missing, changed or unverified             | That rule contributes nothing ([readiness](readiness.md)). Other rules apply.                                                                      |
+| The daemon can't be reached                                   | The shim falls back to a cold engine process within the deadline; past the deadline, neutral output.                                               |
+| The daemon's reply is malformed or arrives after the deadline | The shim discards it and emits neutral output. Unvalidated bytes are never forwarded.                                                              |
+| Node can't be started                                         | The shim emits neutral output.                                                                                                                     |
+| A decision record can't be written                            | No effect on the verdict.                                                                                                                          |
 
 A tool that is not ready is not an input-shaped failure: the rule's advice depends on a tool that
 is gone, and readiness exists so that steering stops pointing at it. A readiness check cut short by

@@ -68,6 +68,12 @@ units (`cel/cost`). The estimate is the sum over the expression of:
   `map`, and 4,096 for a list produced by `split`;
 - for each call to `matches`, twice the pattern's branching factor
   ([regular expressions](#regular-expressions));
+- for each `+` whose operands are strings or lists, the sum of the operands' size bounds: 4,096
+  for a word's text, a wrapper entry or a construct's name, a literal's length, a list's bound,
+  and for the result of another `+` the bound it produces. A concatenation that includes a word
+  therefore costs at least 4,096, and one with two words is over the budget, because `+` copies its
+  operands;
+- for each `in` against a list, one per 64 elements of the list's length or bound, rounded up;
 - for each call to any other function, 1;
 - nothing for anything else.
 
@@ -79,17 +85,24 @@ which is why a `matches` call is charged twice its branching factor. Taking one 
 than the slowest of these per unit charged, 4,000 units is at most about 4 ms, under the 5 ms
 [deadline](#isolation-and-deadline):
 
-| Predicate shape                                                                  | Estimate                 | Result  |
-| -------------------------------------------------------------------------------- | ------------------------ | ------- |
-| `site.args.exists(a, a.static && a.text == "-n")`                                | 128 × 1 = 128            | allowed |
-| `site.args.exists(a, a.static && matches(a.text, "^-[aeiopqsvz]*n"))`            | 128 × (1 + 2) = 384      | allowed |
-| `commands.exists(c, c.context.exists(k, k.kind == "cmdSubst"))`                  | 64 × (1 + 32) = 2,112    | allowed |
-| `commands.exists(c, commands.exists(d, d.name == c.name && d.index != c.index))` | 64 × (1 + 64) = 4,160    | refused |
-| `commands.exists(c, c.args.exists(a, a.static && a.text == "--force"))`          | 64 × (1 + 128) = 8,256   | refused |
-| `site.args.exists(a, site.args.exists(b, …))`                                    | 128 × (1 + 128) = 16,512 | refused |
+| Predicate shape                                                                  | Estimate                    | Result  |
+| -------------------------------------------------------------------------------- | --------------------------- | ------- |
+| `site.args.exists(a, a.static && a.text == "-n")`                                | 128 × 1 = 128               | allowed |
+| `site.args.exists(a, a.static && matches(a.text, "^-[aeiopqsvz]*n"))`            | 128 × (1 + 2) = 384         | allowed |
+| `commands.exists(c, c.context.exists(k, k.kind == "cmdSubst"))`                  | 64 × (1 + 32) = 2,112       | allowed |
+| `commands.exists(c, commands.exists(d, d.name == c.name && d.index != c.index))` | 64 × (1 + 64) = 4,160       | refused |
+| `commands.exists(c, c.args.exists(a, a.static && a.text == "--force"))`          | 64 × (1 + 128) = 8,256      | refused |
+| `site.args.exists(a, site.args.exists(b, …))`                                    | 128 × (1 + 128) = 16,512    | refused |
+| `site.args.exists(a, a.static && a.text + "=" == "--x=")`                        | 128 × (1 + 4,097) = 524,544 | refused |
 
 A predicate that needs to look at every argument of every site is written per site instead,
 against `site`, which the engine evaluates for every site anyway.
+
+The estimate is an upper bound on typical cost, not on every run. In the
+[measurements](appendix-evaluator-measurements.md#iteration-cost), a predicate estimated at 3,968
+units had a median of 0.45 ms and a 99th percentile of 1.8 ms, but a single run reached 28 ms,
+consistent with garbage collection or scheduling. Such outliers are expected; the
+[retry](#isolation-and-deadline) absorbs an isolated one.
 
 ### Regular expressions
 
@@ -98,7 +111,8 @@ and a pattern outside this subset fails validation (`cel/pattern`):
 
 - it is a string literal in the predicate, never computed, of at most 512 characters;
 - it is ASCII only;
-- it starts with `^`;
+- it starts with `^`, and so does every alternative at its top level (`^a|^b`, never `^a|b`), so
+  that no branch is tried at every start position;
 - it uses only literal characters, escapes of punctuation, the classes `\d` and `\w`, bracket
   expressions without negation, the anchors `^` and `$`, alternation, capturing and
   non-capturing groups, and the quantifiers `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}`;
@@ -110,11 +124,13 @@ and a pattern outside this subset fails validation (`cel/pattern`):
 
 The subset closes the two ways a pattern could behave differently from its author's intent:
 
-- **Backtracking.** A pattern anchored at the start, with one unbounded quantifier and a bounded
+- **Backtracking.** A pattern whose every branch is anchored at the start, with one unbounded
+  quantifier and a bounded
   branching factor, does work proportional to the word's length times its branching factor, so
   it cannot run away. That rules out the patterns behind catastrophic and polynomial
   backtracking: a quantified group (`^(a|aa)+$`, `^(a+)+$`), two overlapping unbounded
-  quantifiers (`^-[a-z]*n[a-z]*$`), and unanchored patterns, which try every start position.
+  quantifiers (`^-[a-z]*n[a-z]*$`), and unanchored patterns or branches, which try every start
+  position (`^x|a*b` took 8.3 ms on a 4,096-character word; `^x|^a*b` took 0.003 ms).
 - **Meaning.** The subset has the same meaning in JavaScript and in RE2, which the conformance
   oracle uses. It leaves out `.`, negated bracket expressions and the negated classes `\D`, `\W`
   and `\S`, which treat a carriage return, U+2028 and characters outside the Basic Multilingual
@@ -226,9 +242,14 @@ The gate's corpus must include, at least:
   a carriage return, a line feed, U+2028, U+00A0 and a character outside the Basic Multilingual
   Plane, where the two engines disagree for the constructs the subset leaves out; and, as
   validation cases that must be refused, `^(a|a)+$`, `^(a|aa)+$`, `^(a+)+$`, `^-[a-z]*n[a-z]*$`,
-  an unanchored `a*b`, `.`, `[^a]` and `\s`;
+  an unanchored `a*b`, an unanchored branch `^x|a*b`, `.`, `[^a]` and `\s`;
+- for the [cost estimate](#cost): a string `+` with a word operand and an `in` against a
+  256-element list, which must be estimated as described there;
 - predicates at the cost budget, evaluated over the largest contexts the bounds allow, which must
-  finish within the deadline on the CI machine.
+  finish within the deadline on the CI machine at the 99th percentile;
+- for [windows](rule-context.md#windows) and [long words](rule-context.md#long-words): each
+  windowed or prefix-safe predicate over a site cut by the bound, compared with the same predicate
+  over the uncut site, which must agree.
 
 Known differences, all handled by the environment above: cel-js does not provide the global
 `matches`, the three-argument `replace` or `charAt` (registered by the engine), cannot register the
@@ -273,17 +294,23 @@ Neither evaluator limits the cost of one evaluation, and a JavaScript regular ex
 interrupted from the same thread. **Proposed default:**
 
 - every evaluation runs in a worker thread, never on the engine's main thread;
-- each evaluation has a deadline of **5 ms**, measured by the main thread;
+- the engine sends a decision's facts to the worker once per decision, not once per evaluation,
+  and names the site each evaluation is for. Copying the largest context the bounds allow took a
+  median of 12 ms with 4,096-character words, so transfer is never charged to an evaluation;
+- each evaluation has a deadline of **5 ms**, measured by the main thread from when the worker
+  acknowledges that it holds the decision's facts;
 - when an evaluation passes its deadline, the engine abandons and terminates that worker, starts
-  using a spare worker it keeps ready, and starts a new spare;
-- the rule that timed out is [unchecked](evaluation.md#unchecked-rules) for that site, and the
-  decision record lists it with outcome `timeout`;
+  using a spare worker it keeps ready (sending it the facts first), and starts a new spare;
+- the evaluation that timed out is retried once in the new worker. The decision record notes the
+  retry (`retried: true`). Only when the retry also passes its deadline is the rule
+  [unchecked](evaluation.md#unchecked-rules) for that site, with outcome `timeout`;
 - the remaining candidates are evaluated in the new worker while the [engine budget](evaluation.md#deadline)
   lasts.
 
-The [cost estimate](#cost) keeps every validated predicate under the deadline over the largest
-context the bounds allow, so a timeout means a slower machine or an evaluator defect, not an input
-the command chose. Either way, an input being too large, too complex or malformed is never a
+The [cost estimate](#cost) keeps a validated predicate's typical run under the deadline over the
+largest context the bounds allow. A single slow run, from garbage collection or a loaded machine,
+is absorbed by the retry; two in a row mean a much slower machine or an evaluator defect, not an
+input the command chose. Either way, an input being too large, too complex or malformed is never a
 cheaper way past a deny rule than satisfying it: that requirement is stated in
 [evaluation](evaluation.md#unchecked-rules), and a timeout falls under it.
 

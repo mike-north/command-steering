@@ -4,13 +4,13 @@
  * This mirrors the type in ../rule-context.md so the example sources compile on their own. It
  * describes what a predicate is evaluated against: command sites built from sh-analysis facts,
  * plus the host-reported working directory and three environment facts. Every field is always
- * present; an unknown fact is null. Lists and words are bounded, and `truncated` says when a bound
- * applied.
+ * present; an unknown fact is null. Lists and words are bounded, and `truncated` says when a site
+ * or the context is cut for the predicate being evaluated.
  */
 
 /**
  * Why a word has no static text. sh-analysis `WordResolutionReason`, plus `oversized` for a
- * static word longer than the context bounds allow.
+ * static word longer than 4,096 characters, as a predicate that is not prefix-safe sees it.
  */
 export type WordReason =
   | "expansion"
@@ -64,7 +64,7 @@ export type CommandSite = {
   readonly argv: readonly Word[];
   readonly assignments: number;
   readonly context: readonly Construct[];
-  /** True when a bound cut `argv`, `args`, `wrappers` or `context`, or made a word oversized. */
+  /** True when this site is cut for the predicate being evaluated (rule-context.md#bounds). */
   readonly truncated: boolean;
 };
 

@@ -45,7 +45,7 @@ celscript authors import this type; hand-written CEL sees the same shape as dyna
 ```ts
 /**
  * Why a word has no static text. sh-analysis `WordResolutionReason`, plus `oversized` for a
- * static word longer than the context bounds allow.
+ * static word longer than 4,096 characters, as a predicate that is not prefix-safe sees it.
  */
 export type WordReason =
   | "expansion"
@@ -102,7 +102,7 @@ export type CommandSite = {
   readonly argv: readonly Word[];
   readonly assignments: number;
   readonly context: readonly Construct[];
-  /** True when a bound cut `argv`, `args`, `wrappers` or `context`, or made a word oversized. */
+  /** True when this site is cut for the predicate being evaluated: see Bounds. */
   readonly truncated: boolean;
 };
 
@@ -148,7 +148,7 @@ export type Context = {
 | `CommandSite.argv`        | `site.argv`: every word of the simple command, wrappers included.                                                                                                                                                                                                                                                               |
 | `CommandSite.assignments` | `resolveArgv0(site).assignmentsSkipped`: the number of `NAME=value` assignments before the command. Names and values are not in the fact model.                                                                                                                                                                                 |
 | `CommandSite.context`     | `site.context`, with a function construct's `name` as a string.                                                                                                                                                                                                                                                                 |
-| `CommandSite.truncated`   | Whether a [bound](#bounds) changed any of this site's fields.                                                                                                                                                                                                                                                                   |
+| `CommandSite.truncated`   | Whether this site is [cut](#bounds) for the predicate being evaluated.                                                                                                                                                                                                                                                          |
 | `truncated`               | Whether a [bound](#bounds) cut `commands` or `uncertainties`.                                                                                                                                                                                                                                                                   |
 
 The `site.node` syntax node, sh-ast positions and `chainIndices` are not in the context. The engine
@@ -202,24 +202,66 @@ finish within its [deadline](matching.md#isolation-and-deadline). The bounds are
 never to the whole input: a large input never stops a rule from being evaluated for the sites it
 anchors on.
 
-| Bound                                    | Value | When exceeded                                                                                   |
-| ---------------------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
-| Words in one site's `argv`               | 128   | `argv` keeps its first 128 words; `args` keeps the words of that prefix after the command word. |
-| Entries in one site's `wrappers`         | 8     | `wrappers` keeps its first 8 entries.                                                           |
-| Constructs in one site's `context`       | 32    | `context` keeps its outermost 32 constructs.                                                    |
-| Characters (UTF-16 code units) in a word | 4,096 | The word becomes `{ static: false, reason: "oversized" }`. `effective` is treated the same way. |
-| Sites in `commands`                      | 64    | `commands` keeps its first 64 sites. Every site is still evaluated as `site`.                   |
-| Entries in `uncertainties`               | 16    | `uncertainties` keeps its first 16 entries.                                                     |
+| Bound                                      | Value | When exceeded                                                                                                                                                                                                 |
+| ------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Words in one site's `argv`, per evaluation | 128   | A [windowed](#windows) predicate sees all the site's words, up to 4,096, 128 at a time. For any other predicate, `argv` keeps its first 128 words and `args` the words of that prefix after the command word. |
+| Words in one site's `argv`, windowed       | 4,096 | `argv` keeps its first 4,096 words, and the site is cut for every predicate.                                                                                                                                  |
+| Characters (UTF-16 code units) in a word   | 4,096 | See [long words](#long-words): the word's first 4,096 characters for a prefix-safe predicate, `{ static: false, reason: "oversized" }` for any other. `effective` too.                                        |
+| Entries in one site's `wrappers`           | 8     | `wrappers` keeps its first 8 entries. [Candidate selection](evaluation.md#pipeline) still uses the whole wrapper chain.                                                                                       |
+| Constructs in one site's `context`         | 32    | `context` keeps its outermost 32 constructs.                                                                                                                                                                  |
+| Sites in `commands`                        | 64    | `commands` keeps its first 64 sites. Every site is still evaluated as `site`.                                                                                                                                 |
+| Entries in `uncertainties`                 | 16    | `uncertainties` keeps its first 16 entries.                                                                                                                                                                   |
 
-A site whose fields a bound changed has `truncated: true`, and a context whose `commands` or
-`uncertainties` a bound cut has `truncated: true` at the top level. `name` is computed from the
-effective command's full text, so a long path does not hide which command runs: an effective
-command whose final path segment is longer than 255 characters, the longest file name common
-filesystems allow, has `name: null`.
+A site is **cut** for a predicate when the facts that predicate sees differ from the whole site:
+it has more words than the predicate sees, a word reaches it as `oversized`, or its `wrappers` or
+`context` lost entries. A cut site has `truncated: true` in that evaluation, and a context whose
+`commands` or `uncertainties` a bound cut has `truncated: true` at the top level. `name` is
+computed from the effective command's full text, so a long path does not hide which command runs:
+an effective command whose final path segment is longer than 255 characters, the longest file name
+common filesystems allow, has `name: null`. A wrapper entry or a function construct's name longer
+than 4,096 characters is kept as its first 4,096 characters, and the site is cut.
 
-A predicate that is false over truncated facts has not established that the command is clean, so
-the rule is [unchecked](evaluation.md#unchecked-rules). The cost each bound allows is set out in
+A predicate that is false over a cut site has not established that the command is clean, so the
+rule is [unchecked](evaluation.md#unchecked-rules). Windows and long words exist so that the
+commonest large commands are not cut at all. The cost each bound allows is set out in
 [matching](matching.md#cost).
+
+### Windows
+
+**Proposed default.** `validate` marks a predicate **windowed** when it uses `args` and `argv`
+only as the range of an `exists` or `all` whose body does not use `args`, `argv` or `commands`, or
+indexed by a literal below 128. Such a comprehension asks the same question of each word on its
+own, so its answer over the whole list is the combination of its answers over consecutive windows:
+true for `exists` when any window is true, and for `all` when every window is. For a windowed
+predicate, the engine evaluates each such comprehension over the site's words 128 at a time, each
+window an evaluation with its own [deadline](matching.md#isolation-and-deadline), and the
+predicate's result is the one it has over all the site's words, up to 4,096. A site with 200 words
+is then not cut for a windowed predicate. Evaluating more windows draws on the
+[engine budget](evaluation.md#deadline); a budget that runs out leaves the rule `not-evaluated`.
+
+A comprehension that relates two words, such as one that looks for a word followed by another, can
+be true over the whole list and false in every window, so it is not windowed. Two separate
+comprehensions joined by `&&`, as in [`git-no-verify`](examples/README.md#git-no-verify), are
+windowed, because each is combined over all windows before the `&&`.
+
+### Long words
+
+**Proposed default.** `validate` marks a predicate **prefix-safe** when it reads a word's `text`,
+`effective.text`, a wrapper entry or a construct's name only:
+
+- with `==`, `!=` or `in` against string literals shorter than 4,096 characters;
+- with `startsWith` and such a literal;
+- with `size(…)` compared to a constant smaller than 4,096;
+- with `matches` and a pattern whose longest possible match is shorter than 4,096 characters,
+  which needs a pattern with no unbounded quantifier.
+
+Each of these gives the same answer on a word's first 4,096 characters as on the whole word. For a
+prefix-safe predicate, a longer word is therefore given as its first 4,096 characters, and the
+site is not cut by it. For any other predicate the word is `{ static: false, reason: "oversized" }`
+and the site is cut. A long inline commit message (`git commit -m "<5,000 characters>"`) under a
+predicate that is not prefix-safe leaves the rule unchecked; the
+[message](evaluation.md#unchecked-rules) tells the agent to pass the text from a file or a heredoc
+instead.
 
 ## Environment facts
 

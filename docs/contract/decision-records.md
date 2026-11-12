@@ -23,6 +23,26 @@ Records are append-only JSON Lines, one record per line. Each line validates aga
 - A reader skips a line that is not valid JSON or does not validate, the same way it skips a line
   whose `recordVersion` it does not know.
 
+### Digest key
+
+**Proposed default:** the key for `command.digest` and `reasonDigest` is 32 bytes from the
+operating system's cryptographically secure random source. It lives at
+`<state root>/records.key`, where the state root is the parent of the records directory, with mode
+`0600`: outside `records/`, so that a person who shares the records directory, for example in a bug
+report, does not share the key with it. Without the key, the digest of a short or guessable command
+or reason can be recovered by trying candidates.
+
+- The first process that needs the key creates it with `O_CREAT | O_EXCL`, writes it, and closes
+  it. A process whose create fails because the file exists reads the file instead. Every process
+  then re-reads the file and uses what it holds, so the daemon and a cold engine process that start
+  together end with one key.
+- A key that is missing is created again. Digests made with the new key don't equal earlier ones,
+  so repeats are counted only within one key's lifetime; nothing else changes. Deleting the key is
+  how a person rotates it.
+- When the key can't be read or created, digests are `null` and the record is still written. A
+  missing key never drops a record.
+- [Retention](#settings) deletes day files only, never the key.
+
 ## Which decisions are recorded
 
 A decision is recorded when any of these holds:
@@ -95,6 +115,7 @@ Digests are shortened with `…` in the examples on this page; a record carries 
       "shown": true,
       "sites": [0],
       "readiness": [],
+      "retried": false,
       "error": null
     }
   ],
@@ -104,26 +125,26 @@ Digests are shortened with `…` in the examples on this page; a record carries 
 }
 ```
 
-| Field            | Meaning                                                                                                                                                                                                                                                                                                           |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `recordVersion`  | The record format version, an integer. This file defines `1`. A reader skips lines whose version it does not know.                                                                                                                                                                                                |
-| `kind`           | `"decision"` or [`"load"`](#load-records).                                                                                                                                                                                                                                                                        |
-| `time`           | When the decision started, RFC 3339 in UTC with milliseconds.                                                                                                                                                                                                                                                     |
-| `decision`       | A random identifier for this decision (a UUID).                                                                                                                                                                                                                                                                   |
-| `engine`         | The engine version, the rule file and context versions it ran, and the digest of the [wrapper table](rule-context.md#custom-wrappers) it used.                                                                                                                                                                    |
-| `host`           | The host, surface, host session identifier and hook event, as the adapter reports them; `null` where unknown.                                                                                                                                                                                                     |
-| `cwd`            | The host-reported working directory, or `null`.                                                                                                                                                                                                                                                                   |
-| `environment`    | The [environment facts](rule-context.md#environment-facts) the rules saw.                                                                                                                                                                                                                                         |
-| `command.digest` | An HMAC-SHA-256 of the exact input text, keyed with a random key created once per installation and stored beside the records with mode `0600`. Equal commands get equal digests on one machine, so repeats can be counted without storing the text, and the text cannot be recovered by guessing without the key. |
-| `command.shape`  | The command's [shape](#shape), or `null` when `analysis` is not `"ok"`.                                                                                                                                                                                                                                           |
-| `command.text`   | The exact input text when [full text](#settings) is turned on; otherwise `null`.                                                                                                                                                                                                                                  |
-| `analysis`       | `"ok"`, `"parse-error"` or `"analysis-error"`. Anything but `"ok"` means no rule was evaluated, and the verdict is the one [unanalyzable input](evaluation.md#unanalyzable-input) gets.                                                                                                                           |
-| `verdict`        | The decision's verdict, from `enforce` rules only.                                                                                                                                                                                                                                                                |
-| `shadowVerdict`  | The verdict the decision would have had with every shadow rule enforced. Equal to `verdict` when no shadow rule was a candidate.                                                                                                                                                                                  |
-| `rules`          | One entry per rule that was a candidate for at least one site, or was disabled while its anchors matched (below).                                                                                                                                                                                                 |
-| `justifications` | One entry per marker: `rule`, `status` (`"applied"` or `"ignored"`), `reasonLength` (in characters), `reasonDigest` (an HMAC-SHA-256 keyed like `command.digest`), and `reason`, the text, only when [full text](#settings) is on and otherwise `null`. See [shape](#shape).                                      |
-| `proposed`       | When a suggestion or replacement was offered: `rule`, `kind` (`"suggestion"` or `"replacement"`), its `shape`, and `text` when full text is on. Otherwise `null`.                                                                                                                                                 |
-| `timing`         | Total engine time and the time spent evaluating predicates, in milliseconds.                                                                                                                                                                                                                                      |
+| Field            | Meaning                                                                                                                                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recordVersion`  | The record format version, an integer. This file defines `1`. A reader skips lines whose version it does not know.                                                                                                                                                                                    |
+| `kind`           | `"decision"` or [`"load"`](#load-records).                                                                                                                                                                                                                                                            |
+| `time`           | When the decision started, RFC 3339 in UTC with milliseconds.                                                                                                                                                                                                                                         |
+| `decision`       | A random identifier for this decision (a UUID).                                                                                                                                                                                                                                                       |
+| `engine`         | The engine version, the rule file and context versions it ran, and the digest of the [wrapper table](rule-context.md#custom-wrappers) it used.                                                                                                                                                        |
+| `host`           | The host, surface, host session identifier and hook event, as the adapter reports them; `null` where unknown.                                                                                                                                                                                         |
+| `cwd`            | The host-reported working directory, or `null`.                                                                                                                                                                                                                                                       |
+| `environment`    | The [environment facts](rule-context.md#environment-facts) the rules saw.                                                                                                                                                                                                                             |
+| `command.digest` | An HMAC-SHA-256 of the exact input text, keyed with the [digest key](#digest-key). Equal commands get equal digests on one machine, so repeats can be counted without storing the text, and the text cannot be recovered by guessing without the key. `null` when no key is available.                |
+| `command.shape`  | The command's [shape](#shape), or `null` when `analysis` is not `"ok"`.                                                                                                                                                                                                                               |
+| `command.text`   | The exact input text when [full text](#settings) is turned on; otherwise `null`.                                                                                                                                                                                                                      |
+| `analysis`       | `"ok"`, `"parse-error"` or `"analysis-error"`. Anything but `"ok"` means no rule was evaluated, and the verdict is the one [unanalyzable input](evaluation.md#unanalyzable-input) gets.                                                                                                               |
+| `verdict`        | The decision's verdict, from `enforce` rules only.                                                                                                                                                                                                                                                    |
+| `shadowVerdict`  | The verdict the decision would have had with every shadow rule enforced. Equal to `verdict` when no shadow rule was a candidate.                                                                                                                                                                      |
+| `rules`          | One entry per rule that was a candidate for at least one site, or was disabled while its anchors matched (below).                                                                                                                                                                                     |
+| `justifications` | One entry per marker: `rule`, `status` (`"applied"` or `"ignored"`), `reasonLength` (in characters), `reasonDigest` (an HMAC-SHA-256 keyed like `command.digest`, or `null` without a key), and `reason`, the text, only when [full text](#settings) is on and otherwise `null`. See [shape](#shape). |
+| `proposed`       | When a suggestion or replacement was offered: `rule`, `kind` (`"suggestion"` or `"replacement"`), its `shape`, and `text` when full text is on. Otherwise `null`.                                                                                                                                     |
+| `timing`         | Total engine time and the time spent evaluating predicates, in milliseconds.                                                                                                                                                                                                                          |
 
 Each `rules` entry has the rule's `name`, `scope`, effective `mode` and `file` digest, and:
 
@@ -134,6 +155,7 @@ Each `rules` entry has the rule's `name`, `scope`, effective `mode` and `file` d
 | `shown`     | Whether the agent saw this rule's message.                                                                                                                                                                                                                                       |
 | `sites`     | The indexes of the sites the predicate was true for, or, for an unchecked outcome, the sites the rule was unchecked for.                                                                                                                                                         |
 | `readiness` | For a rule with `requires`: each required file's `name` and [state](readiness.md#states).                                                                                                                                                                                        |
+| `retried`   | Whether an evaluation of this rule passed its deadline and was [retried](matching.md#isolation-and-deadline).                                                                                                                                                                    |
 | `error`     | For `"error"`: the evaluator's error class, never the message, which can quote command words. Otherwise `null`.                                                                                                                                                                  |
 
 ## Shadow decisions

@@ -31,23 +31,25 @@ and misses `-n`, the predicate looks at the arguments of a `git` command site. I
 `commit` and `-n` anywhere among the arguments, so a global option before the subcommand, or a
 cluster of short options, does not hide them.
 
-| Command                                               | Matches | Decision                                                                                    |
-| ----------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------- |
-| `git commit --no-verify -m wip`                       | yes     | `deny`                                                                                      |
-| `git commit -n -m wip`                                | yes     | `deny`                                                                                      |
-| `git commit -nm wip`                                  | yes     | `deny`: `-n` inside a cluster of short options                                              |
-| `git -c core.hooksPath=/dev/null commit -n`           | yes     | `deny`: a global option before the subcommand, and a one-off hooks path                     |
-| `git --no-pager commit -n`                            | yes     | `deny`: a global option before the subcommand                                               |
-| `git commit -a -n`                                    | yes     | `deny`                                                                                      |
-| `git commit --no-veri -m wip`                         | yes     | `deny`: an abbreviation git accepts for `--no-verify`                                       |
-| `sudo git push --no-verify origin main`               | yes     | `deny`: `sudo` is a wrapper, so the site's `name` is `git`                                  |
-| `git -c core.hooksPath=/dev/null push`                | yes     | `deny`                                                                                      |
-| `git commit -m wip f1 f2 … f130 -n`, 135 words in all | no      | `deny`, unchecked: `-n` is past the 128-word [bound](../rule-context.md#bounds)             |
-| `git commit -mn`                                      | no      | `continue`: `-m` takes a value, so `n` is the commit message                                |
-| `git commit -m "document why --no-verify is banned"`  | no      | `continue`: the flag is inside the message word                                             |
-| `git status && npm publish --no-verify`               | no      | `continue`: the flag belongs to the `npm` site                                              |
-| `git push -n origin main`                             | no      | `continue`: `-n` is a dry run for `push`                                                    |
-| `git log --grep commit -n 5`                          | yes     | `deny`: a false positive, because `commit` is an argument here; the message says what to do |
+| Command                                               | Matches | Decision                                                                                                             |
+| ----------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| `git commit --no-verify -m wip`                       | yes     | `deny`                                                                                                               |
+| `git commit -n -m wip`                                | yes     | `deny`                                                                                                               |
+| `git commit -nm wip`                                  | yes     | `deny`: `-n` inside a cluster of short options                                                                       |
+| `git -c core.hooksPath=/dev/null commit -n`           | yes     | `deny`: a global option before the subcommand, and a one-off hooks path                                              |
+| `git --no-pager commit -n`                            | yes     | `deny`: a global option before the subcommand                                                                        |
+| `git commit -a -n`                                    | yes     | `deny`                                                                                                               |
+| `git commit --no-veri -m wip`                         | yes     | `deny`: an abbreviation git accepts for `--no-verify`                                                                |
+| `sudo git push --no-verify origin main`               | yes     | `deny`: `sudo` is a wrapper, so the site's `name` is `git`                                                           |
+| `git -c core.hooksPath=/dev/null push`                | yes     | `deny`                                                                                                               |
+| `git commit -m wip f1 f2 … f130 -n`, 135 words in all | yes     | `deny`: the predicate is [windowed](../rule-context.md#windows), so `-n` in the second window counts                 |
+| `git add f1 f2 … f130`, 132 words in all              | no      | `continue`: decided over both windows, not cut                                                                       |
+| `git commit -m "<a 5,000-character message>"`         | no      | `deny`, unchecked: the predicate is not [prefix-safe](../rule-context.md#long-words), so the long word cuts the site |
+| `git commit -mn`                                      | no      | `continue`: `-m` takes a value, so `n` is the commit message                                                         |
+| `git commit -m "document why --no-verify is banned"`  | no      | `continue`: the flag is inside the message word                                                                      |
+| `git status && npm publish --no-verify`               | no      | `continue`: the flag belongs to the `npm` site                                                                       |
+| `git push -n origin main`                             | no      | `continue`: `-n` is a dry run for `push`                                                                             |
+| `git log --grep commit -n 5`                          | yes     | `deny`: a false positive, because `commit` is an argument here; the message says what to do                          |
 
 The agent sees, for the first command:
 
@@ -61,13 +63,18 @@ Report which hook failed and its output, so the operator can fix the hook or the
 Continue with independent work.
 ```
 
-For the 135-word command, the rule is [unchecked](../evaluation.md#unchecked-rules), and under the
-proposed default the agent sees:
+For the 5,000-character message, the rule is [unchecked](../evaluation.md#unchecked-rules): its
+`-n` pattern has an unbounded quantifier, so a word's first 4,096 characters don't decide it, and a
+cluster such as `-aaaa…an` longer than that would otherwise get past it. Under the proposed default
+the agent sees:
 
 ```text
-command-steering [git-no-verify] could not be checked (the command has more than 128 words); split it into smaller commands
+command-steering [git-no-verify] could not be checked (a word is longer than 4,096 characters); pass long text from a file or a heredoc
 Not run. Git hooks must not be bypassed. …
 ```
+
+`git commit -F - <<'EOF'` with the message in the heredoc then passes, because a heredoc body is
+data, not a word.
 
 What the predicate still does not see: a hooks path set persistently with `git config`, a
 `core.hooksPath` setting with different letter case, attached to `-c` in the same word, or passed
