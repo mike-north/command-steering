@@ -4,6 +4,8 @@ This glossary covers command-steering's rule outcomes and the terms around them.
 
 **Proposed default** marks a default that is not settled. **Open** marks a question that is not defined. **Definition pending** marks a term whose current source wording is quoted without a settled definition here.
 
+A rule resolves the hook to one of three host outcomes: allow, ask or deny.
+
 ## Ask
 
 **Definition pending.**
@@ -26,7 +28,7 @@ This glossary covers command-steering's rule outcomes and the terms around them.
 
 ## Challenge
 
-A challenge requires the agent to give a justification for why it reached for a command. This requirement is separate from what happens once the justification is given; the rule's author chooses that outcome:
+A challenge requires the agent to give a justification for why it reached for a command. Once justified, a challenge resolves the hook to allow, ask or deny, as the rule's author chooses:
 
 | Outcome | What happens once justified                    | Failure direction                |
 | ------- | ---------------------------------------------- | -------------------------------- |
@@ -56,7 +58,11 @@ These describe what happens when the engine is running but cannot decide at all,
 
 ## Hard deny
 
-**Definition pending.**
+A hard deny is a rule outcome that resolves the hook to deny whatever justification comment the command carries. No justification is requested or considered; a marker naming the rule changes nothing. A [challenge](#challenge) that resolves to deny instead asks for the justification first, in order to record it.
+
+Following [every block points somewhere](product-principles.md#every-block-points-somewhere), a hard deny's message says what to stop, what to report to the operator, and whether independent work can continue. The integration guide's [Respect a hard deny](integration-guide.md#respect-a-hard-deny) example shows this.
+
+**Open:** A hard deny's failure direction is the same decision as the open question under [Fail open / fail closed](#fail-open--fail-closed).
 
 > A hard deny means this plugin offers no agent-controlled exception, not that the environment makes circumvention impossible. — [Product principles](product-principles.md#what-we-are-not-solving-for)
 
@@ -88,9 +94,9 @@ It names one rule; its reason applies to the submitted input only, not the sessi
 
 ## Nudge
 
-A nudge is a [rule](../AGENTS.md#glossary) outcome where the command runs exactly as submitted and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
+A nudge is a [rule](../AGENTS.md#glossary) outcome that resolves the hook to allow, with advice: the command runs exactly as submitted and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
 
-The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. A nudge grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of the command that already ran. A nudge is a rule whose failure to fire harms nothing, so it fails open.
+The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. It grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of the command that already ran. A nudge is a rule whose failure to fire harms nothing, so it fails open.
 
 A warning that expects the agent to stop and reconsider is a challenge; a silent change to the command is a rewrite; a question to a person is an ask. None is a nudge.
 
