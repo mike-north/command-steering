@@ -17,33 +17,62 @@ The rule files were compiled with the celscript compiler 0.2.0 as described in
 each compiled expression with the [evaluator](../matching.md#the-evaluator) over the context each
 command produces.
 
+The sources import `expr` and `matches` from `@mike-north/celscript-core`, which is the import
+specifier celscript publishes today. It belongs to celscript, may change with celscript, and is
+not a command-steering package.
+
 Every command below runs in `/work/widgets`, the root of a git checkout, unless it says otherwise.
 "Matches" means the predicate is true for at least one command site.
 
 ## `git-no-verify`
 
 A hard deny. Where a raw-text match on `--no-verify` blocks commit messages that mention the flag
-and misses `-n`, the predicate looks at the arguments of a `git` command site.
+and misses `-n`, the predicate looks at the arguments of a `git` command site. It looks for
+`commit` and `-n` anywhere among the arguments, so a global option before the subcommand, or a
+cluster of short options, does not hide them.
 
-| Command                                              | Matches | Decision                                                   |
-| ---------------------------------------------------- | ------- | ---------------------------------------------------------- |
-| `git commit --no-verify -m wip`                      | yes     | `deny`                                                     |
-| `git commit -n -m wip`                               | yes     | `deny`                                                     |
-| `sudo git push --no-verify origin main`              | yes     | `deny`: `sudo` is a wrapper, so the site's `name` is `git` |
-| `git commit -m "document why --no-verify is banned"` | no      | `continue`: the flag is inside the message word            |
-| `git status && npm publish --no-verify`              | no      | `continue`: the flag belongs to the `npm` site             |
-| `git push -n origin main`                            | no      | `continue`: `-n` is a dry run for `push`                   |
+| Command                                               | Matches | Decision                                                                                    |
+| ----------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------- |
+| `git commit --no-verify -m wip`                       | yes     | `deny`                                                                                      |
+| `git commit -n -m wip`                                | yes     | `deny`                                                                                      |
+| `git commit -nm wip`                                  | yes     | `deny`: `-n` inside a cluster of short options                                              |
+| `git -c core.hooksPath=/dev/null commit -n`           | yes     | `deny`: a global option before the subcommand, and a one-off hooks path                     |
+| `git --no-pager commit -n`                            | yes     | `deny`: a global option before the subcommand                                               |
+| `git commit -a -n`                                    | yes     | `deny`                                                                                      |
+| `git commit --no-veri -m wip`                         | yes     | `deny`: an abbreviation git accepts for `--no-verify`                                       |
+| `sudo git push --no-verify origin main`               | yes     | `deny`: `sudo` is a wrapper, so the site's `name` is `git`                                  |
+| `git -c core.hooksPath=/dev/null push`                | yes     | `deny`                                                                                      |
+| `git commit -m wip f1 f2 … f130 -n`, 135 words in all | no      | `deny`, unchecked: `-n` is past the 128-word [bound](../rule-context.md#bounds)             |
+| `git commit -mn`                                      | no      | `continue`: `-m` takes a value, so `n` is the commit message                                |
+| `git commit -m "document why --no-verify is banned"`  | no      | `continue`: the flag is inside the message word                                             |
+| `git status && npm publish --no-verify`               | no      | `continue`: the flag belongs to the `npm` site                                              |
+| `git push -n origin main`                             | no      | `continue`: `-n` is a dry run for `push`                                                    |
+| `git log --grep commit -n 5`                          | yes     | `deny`: a false positive, because `commit` is an argument here; the message says what to do |
 
 The agent sees, for the first command:
 
 ```text
 command-steering [git-no-verify] hard deny:
-Not run. Git hooks must not be bypassed. --no-verify, and -n on git commit, skip the checks this
-repository runs before a commit or push.
+Not run. Git hooks must not be bypassed. --no-verify, -n on git commit, and a one-off
+core.hooksPath setting skip the checks this repository runs before a commit or push. If -n here
+means something else, as in git log --grep commit -n 5, use that option's long form instead.
 Do not retry through another interpreter or add a justification marker.
 Report which hook failed and its output, so the operator can fix the hook or the change.
 Continue with independent work.
 ```
+
+For the 135-word command, the rule is [unchecked](../evaluation.md#unchecked-rules), and under the
+proposed default the agent sees:
+
+```text
+command-steering [git-no-verify] could not be checked (the command has more than 128 words); split it into smaller commands
+Not run. Git hooks must not be bypassed. …
+```
+
+What the predicate still does not see: a hooks path set persistently with `git config`, a
+`core.hooksPath` setting with different letter case, attached to `-c` in the same word, or passed
+through `--config-env`, the `GIT_CONFIG_*` environment variables, and a git alias that stands for
+`commit`. A rule that needs these would test more words, or anchor on `git config` as well.
 
 ## `gh-api-intent`
 
@@ -85,14 +114,15 @@ A nudge. The command runs, and the advice reaches the agent as model-visible con
 ## `hunk-session-repo`
 
 A rewrite, as decline-and-resubmit. The replacement is offered only when it can be rendered from
-known words and passes the rule set itself.
+known words and passes the rule set itself. When it can't be offered, the command is still
+declined.
 
-| Command                                                     | Matches | Decision                                                                                                     |
-| ----------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| `hunk session comment add --file a.ts --line 3 --summary x` | yes     | `rewrite`: resubmit `hunk session comment add --file a.ts --line 3 --summary x --repo /work/widgets`         |
-| `hunk session comment add --file a.ts --repo /work/widgets` | no      | `continue`                                                                                                   |
-| `hunk session list`                                         | no      | `continue`                                                                                                   |
-| `cd /work/widgets && hunk session comment add --file a.ts`  | yes     | `nudge`: two command sites, so no single replacement can stand for the input; the message is shown as advice |
+| Command                                                     | Matches | Decision                                                                                                                      |
+| ----------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `hunk session comment add --file a.ts --line 3 --summary x` | yes     | `rewrite`: resubmit `hunk session comment add --file a.ts --line 3 --summary x --repo /work/widgets`                          |
+| `hunk session comment add --file a.ts --repo /work/widgets` | no      | `continue`                                                                                                                    |
+| `hunk session list`                                         | no      | `continue`                                                                                                                    |
+| `cd /work/widgets && hunk session comment add --file a.ts`  | yes     | `rewrite` without a replacement: two command sites, so no single replacement can stand for the input; the agent adds `--repo` |
 
 The resubmitted command is evaluated as a new attempt. It carries `--repo`, so the rule no longer
 matches it, which is also why the candidate passed the check before it was offered.

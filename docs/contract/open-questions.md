@@ -9,7 +9,9 @@ that mapping and the toolfab migration disagree.
 1. **Silent append-stage rewrites.** An output-format hook appends a pipe to a formatter
    (`… | toon`) by rewriting the command in place, without telling the agent. Options: accept it as
    a documented exception to decline-and-resubmit; keep it a separate hook outside steering; or
-   replace it with the advice-only rule the seed list describes. Recommendation: keep it a separate
+   replace it with the advice-only rule the
+   [seed list](../reference/brainstorm-2026-11.md#7-seed-rules-acceptance-corpus) describes.
+   Recommendation: keep it a separate
    hook for now, since steering's rewrites are always visible decline-and-resubmit and the contract
    has no append-stage template.
 2. **Two stale hooks.** A hook that redirects `find` to `rg` rests on a premise that no longer holds
@@ -33,6 +35,18 @@ that mapping and the toolfab migration disagree.
    likely be carried locally. Options: accept it, with the exact version pin and the
    [conformance gate](matching.md#conformance-gate), carrying shims or patches locally; or vendor a
    fork. Recommendation: accept it with the pin and the gate, and carry shims or patches locally.
+6. **Evaluation failure for deny rules.** For hard-deny rules, on evaluation failure (oversized
+   input, timeout, error): fail open, as the
+   [founding principle](../product-principles.md) says for engine failure, or fail closed? Options:
+   fail open, so an [unchecked rule](evaluation.md#unchecked-rules) contributes only a nudge saying
+   it could not be checked; fail closed for every unchecked `deny`, `block` and `rewrite` whose
+   anchor matched, so the program the rule targets is present, and treat
+   [unanalyzable input](evaluation.md#unanalyzable-input) as a `block` while any `deny` or `block`
+   rule is enforced; or fail closed for anchored hard denies only. Recommendation, written into the
+   contract as the proposed default: the second, with engine failures still failing open.
+   Trade-off: an oversized or deeply nested legitimate command is declined until the agent splits
+   it, in exchange for no input shape that is a cheaper way past a deny or block than complying.
+   Either answer changes one paragraph in each of those two sections.
 
 ## Which existing hooks this contract can express
 
@@ -50,6 +64,9 @@ that mapping and the toolfab migration disagree.
 | Rewrites `gh` to a machine-specific wrapper command                                       | Yes for a single command: a `rewrite` gated on `environment.machineClass`. Not for compound input; see below.                                                                                 |
 | Redirects a raw command to an approved narrow tool that covers it                         | Yes: a rule another tool registers, with `requires` for [readiness](readiness.md) and a `block` with a suggestion. Precedence over a generic block is open; see below.                        |
 | Appends a formatter to JSON-producing commands                                            | No: see decision 1.                                                                                                                                                                           |
+| Denies an agent's committing tool-promotion run, so promotion stays a human act           | Yes: a `deny` the tool's owner [registers](registration.md), anchored on its command line, testing the verb and the absence of `--dry-run` and `--help`. Where it lives is open; see below.   |
+| Host permission denies for `sudo rm`, `dd`, `mkfs`, `fdisk`, `parted` and the like        | Yes: one `deny` per program, anchored on its name; `sudo` is a wrapper, so `sudo rm` is a site named `rm` with `sudo` in `wrappers`. The host deny stays the stop; the rule adds an exit.     |
+| No hook: a convention against an untagged `git stash` and `git stash pop`                 | Yes: a `block` anchored on `git`, testing `args` for `stash` alone, `push` without `-m`, or `pop`, with an `exits.shape` naming `git stash push -u -m <tag>` and `git stash apply <sha>`.     |
 
 ## Facts the fact model does not provide yet
 
@@ -59,8 +76,9 @@ sh-analysis.
 
 - **Tilde and `$HOME`.** A command invoked as `~/tools/bin/hunk diff` has an effective command that
   is not static (reason `tilde`), so no rule can anchor on it. Should sh-analysis, or the engine,
-  expand `~` and `$HOME` from the environment, as the founding design's canonicalization step
-  proposes?
+  expand `~` and `$HOME` from the environment, as the
+  [founding design](../reference/brainstorm-2026-11.md#4-canonicalization-decided-step-3)'s
+  canonicalization step proposes?
 - **Working directory through `cd`.** `cwd` is the host-reported directory. Should a fact track it
   through `cd`, `pushd` and `popd` within the input, and mark it unknown when it is not static?
 - **Path resolution.** Should argument paths be resolved against the working directory, with
@@ -73,8 +91,10 @@ sh-analysis.
   name ([keys never come from the command](rule-context.md#keys-never-come-from-the-command)).
 - **Embedded programs.** For `bash -c '…'` the effective command is unknown (`embedded-command`).
   Should the embedded program be parsed and analyzed as its own input, and in which layer?
-- **Unparsed input.** When sh-ast cannot parse the input, no rule runs. Should rules instead see an
-  "could not analyze" fact, so a rule can give honest feedback about limited visibility?
+- **Unparsed input.** When sh-ast cannot parse the input, no rule runs, and the input is
+  [unanalyzable](evaluation.md#unanalyzable-input): the agent gets the engine's own message.
+  Should rules instead see a "could not analyze" fact, so a rule can give its own feedback about
+  limited visibility?
 - **Remote execution.** A custom wrapper makes the command behind `ssh host …` visible, but not that
   it runs on another machine. Should wrapper entries be able to mark a wrapper as remote?
 - **Programs run by arguments.** `find … -exec rm {} \;` runs `rm`, but `rm` is an argument of
@@ -96,7 +116,9 @@ sh-analysis.
   [scope](README.md#scope)). Does any rule still need an `ask` action, delivered through allw with a
   bounded wait, or does deny with a useful exit cover every case? An `ask` action would also add a
   verdict to decision records, which a registrant's analysis of asked commands would read.
-- **The `git -C` rewrite.** The founding design's seed rule rewrites `git <args>` to
+- **The `git -C` rewrite.** The
+  [founding design](../reference/brainstorm-2026-11.md#7-seed-rules-acceptance-corpus)'s seed rule
+  rewrites `git <args>` to
   `git -C <repository> <args>`. A common steering rule forbids `git -C`, because it stops commands
   from matching pre-approved permission patterns such as `git status`. Should the seed rule be
   kept, inverted (rewrite `git -C <cwd> …` to `git …`), or dropped, and which example should the
@@ -129,9 +151,10 @@ sh-analysis.
 - **Three denials during the overlap.** While old and new gates run together, one raw command can
   get three denials with different exits. Is that acceptable for a short overlap, or should the
   migration order avoid it?
-- **A local scope that gets committed.** The local scope lives inside the project. If a project
-  commits it, its mode entries apply to everyone who clones the project. Should the engine refuse a
-  local scope that version control tracks?
+- **Where the promotion guard lives.** A tool fabricator's guard against an agent promoting its own
+  tools is pure command shape, so it could be a hard deny the fabricator registers. It also protects
+  the fabricator's own lifecycle, and the fabricator keeps it in its own gate today. Should it move
+  to a registered rule, or stay in the fabricator's gate beside its hash pin?
 - **A refused settings file at startup.** A refused settings file keeps its last loaded version.
   When there is none, because the engine has just started, its disable entries are lost and those
   rules apply. Is that acceptable, or should rules a refused file might have disabled be held back?
