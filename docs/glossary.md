@@ -52,7 +52,15 @@ The integration guide's “block unless justified” example and the founding do
 
 These describe what happens when the engine is running but cannot decide at all, for example because input is too large, evaluation timed out, or input could not be parsed. Fail open means the command proceeds under normal host permissions. Fail closed means the command does not proceed on the agent's say-so. Neither is silent: the agent is told the rule could not be checked, and the event is recorded, on the same [best-effort basis](integration-guide.md#adjust-the-rules-as-you-learn) as every decision record.
 
-**Open:** A total engine outage is a different case, where the shim returns [neutral output](product-principles.md#failure-behavior) and can tell the agent nothing; what steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) currently say “Engine failure must fail open”; this glossary distinguishes a running engine that cannot decide, where the direction follows the rule, from an unavailable engine, where it is not settled. The principles will be reconciled when that is decided.
+| Outcome                          | Failure direction                |
+| -------------------------------- | -------------------------------- |
+| Nudge                            | Fails open.                      |
+| Challenge that resolves to allow | Fails open.                      |
+| Challenge that resolves to ask   | Fails closed.                    |
+| Challenge that resolves to deny  | Fails closed (proposed default). |
+| Hard deny                        | Fails closed.                    |
+
+**Open:** In a total engine outage, the shim cannot know which rules exist and returns [neutral output](product-principles.md#failure-behavior); what steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) say “Engine failure must fail open”; for a running engine, that conflicts with hard denies and challenges that resolve to ask, which fail closed. The principles will be reconciled separately.
 
 **Proposed default:** When failing closed and no person is present to answer, the command is refused and the agent is told to report it.
 
@@ -62,7 +70,7 @@ A hard deny is a rule outcome that resolves the hook to deny whatever justificat
 
 Following [every block points somewhere](product-principles.md#every-block-points-somewhere), a hard deny's message says what to stop, what to report to the operator, and whether independent work can continue. The integration guide's [Respect a hard deny](integration-guide.md#respect-a-hard-deny) example shows this.
 
-**Open:** A hard deny's failure direction is the same decision as the open question under [Fail open / fail closed](#fail-open--fail-closed).
+When a hard deny rule cannot be evaluated because input is too large, evaluation timed out, input could not be parsed, or its predicate errored, the command does not proceed: a hard deny fails closed.
 
 > A hard deny means this plugin offers no agent-controlled exception, not that the environment makes circumvention impossible. — [Product principles](product-principles.md#what-we-are-not-solving-for)
 
