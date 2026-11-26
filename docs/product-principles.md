@@ -1,6 +1,6 @@
 # Product principles
 
-Command-steering intercepts an AI coding agent's shell commands at `PreToolUse` and helps it choose a better next action. A nudge lets the command proceed with advice. A rewrite supplies a canonical form, normally by declining the attempt and asking the agent to resubmit. A block stops the attempt and supplies an exit: another tool, a justified retry, a different command shape, or a decision reserved for the human.
+Command-steering intercepts an AI coding agent's shell commands at `PreToolUse` and helps it choose a better next action. A winning nudge lets the command proceed unchanged with advice. A rewrite supplies a canonical form, normally by declining the attempt and asking the agent to resubmit. A block stops the attempt and supplies an exit: another tool, a justified retry, a different command shape, or a decision reserved for the human.
 
 These principles govern the product and its implementation. The [integration guide](integration-guide.md) describes the complete customer journey; scope is derived from what that journey needs. Brainstorm sequencing and older permission-layer designs do not define delivery scope.
 
@@ -12,13 +12,13 @@ Success means agents choose the intended alternatives, preserve task outcomes, a
 
 ### Every block points somewhere
 
-A block names the rule, explains the concrete concern, and gives at least one relevant next action. Hard denies tell the agent what to stop, what to report to the human, and whether independent work can continue. Justified blocks explain the alternative and carry a complete retry form. Blocks requiring agent-driven rewrites describe the desired shape and any permitted justification exit.
+A block names the rule, explains the concrete concern, and gives at least one relevant next action. Hard denies tell the agent what to stop, what to report to the human, and whether independent work can continue. When a justified retry is an available exit, explain the alternative and give a complete retry form. Blocks requiring agent-driven rewrites describe the desired shape and any permitted justification exit.
 
 The message teaches its own syntax. A fresh agent must be able to copy the shown command and supply a substantive reason without searching documentation. Justifications identify the rule they address; marker text inside strings or heredoc data is not a justification. Comments never override hard denies or unrelated rules. The integration guide defines the chosen comment convention and examples.
 
-A runnable redirect must match a form the operator has actually granted. Merely naming an installed tool does not establish permission; without a verified grant, offer a tool pointer rather than promise a preapproved invocation. When coverage is partial, describe the covered subset and the remaining gap rather than claiming a full substitution. Unknown argument values must not become fabricated runnable commands. These safeguards are retained from the superseded ai-plugins design notes, without inheriting their permission model.
+A redirect suggests a future invocation. The host alone checks its permission grants when the suggestion is submitted. When coverage is partial, describe the covered subset and the remaining gap. Offer a complete command only when its required arguments are known.
 
-The predecessor dotfiles bypass gate demonstrates second-attempt friction and audit records, not syntax we must preserve. The predecessor raw-text ripgrep guard illustrates why heredoc non-matches belong in the corpus. Neither its security-boundary claim nor regex fallback defines this product.
+Include heredoc data that resembles executable commands in the non-match corpus.
 
 For unattended work, prefer a denial with useful routing over an interactive `ask` that can stall indefinitely. Stop-and-report is an intentional exit. Human approval integrations must be explicit choices with bounded waits, rather than assumptions embedded in ordinary rules.
 
@@ -81,9 +81,9 @@ Use a total internal deadline with time reserved for any eligible fallback, the 
 
 ### Host neutrality
 
-The core produces host-neutral decisions. Thin adapters handle event envelopes and model-visible delivery. A nudge is accepted only when a real agent receives it while the command proceeds. On Claude Code, advice belongs in `additionalContext`; an allow reason is not model-visible. Host schema capabilities do not automatically establish product support. See the [Claude hook reference](https://code.claude.com/docs/en/hooks).
+The core produces host-neutral decisions. Thin adapters handle event envelopes and model-visible delivery. Verify that a standalone nudge reaches the model while the command proceeds unchanged under ordinary host permissions. For the [proposed combination of a nudge and a block](integration-guide.md#combining-matching-rules), verify that advice for later work reaches the model while the request stays blocked on hosts that support both. The glossary describes the [host mapping for allow](glossary.md#allow).
 
-Canonicalization and rewrite analysis precede policy evaluation in one invocation. Evaluate policy against the proposed canonical result before suggesting it, and evaluate the resubmission again. Decline-and-resubmit is the default so all hooks see the new attempt. Do not depend on ordering between independent hooks or silently report the original command as what executed.
+Evaluate the original invocation and any rewrite candidate separately. A candidate must [pass fresh evaluation against all active rules](integration-guide.md#resubmit-a-canonical-form) before steering offers it. Decline-and-resubmit is the default so all hooks see the new attempt. Do not depend on ordering between independent hooks or silently report the original command as what executed.
 
 ### Validation and durable intent
 
