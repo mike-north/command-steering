@@ -134,11 +134,21 @@ You and your agent receive the following messages. Repository names and paths ar
 
 ### Receive a nudge
 
+By default, `gh-curl` gives pointer-only advice.
+
 ```text
-Agent → shell: curl https://api.github.com/repos/octocat/Hello-World
-Steering → agent: command-steering [gh-curl] nudge:
-This is a GitHub API request. Prefer gh api for its authentication support.
-For a later equivalent request: gh api repos/octocat/Hello-World
+Shell input: curl https://api.github.com/repos/octocat/Hello-World
+command-steering [gh-curl] nudge:
+For GitHub API requests, prefer the GitHub CLI's API subcommand for authentication support.
+The current command may proceed.
+```
+
+For the same input, the nudge includes the runnable redirect below only when a registered rule supplies the exact invocation, including `--hostname github.com`, and evidence that an operator grant covers it in the current execution context. See the [product principles](product-principles.md#every-block-points-somewhere).
+
+```text
+command-steering [gh-curl] nudge:
+For a later equivalent request, use the GitHub CLI for its authentication support.
+gh api --hostname github.com repos/octocat/Hello-World
 The current command may proceed.
 ```
 
