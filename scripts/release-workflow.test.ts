@@ -196,17 +196,25 @@ await test("publish uses the release script and creates git tags and GitHub Rele
   assert.equal(input["push-git-tags"], true);
 });
 
-/** Keep Git's repository-local environment from redirecting commands out of a fixture. */
+/**
+ * Keep the caller's Git environment out of a fixture: repository-local variables would redirect
+ * commands to another repository, and global or system configuration (such as a global ignore
+ * file) would change which files the fixture's clean-tree check sees.
+ */
 function fixtureEnvironment(inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const variables = execFileSync("git", ["rev-parse", "--local-env-vars"], {
     encoding: "utf8",
   });
   const repositoryVariables = new Set(variables.trim().split("\n"));
-  return Object.fromEntries(
-    Object.entries(inherited).filter(
-      ([name]) => !repositoryVariables.has(name),
+  return {
+    ...Object.fromEntries(
+      Object.entries(inherited).filter(
+        ([name]) => !repositoryVariables.has(name),
+      ),
     ),
-  );
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
 }
 
 /** Write Git state using the same isolated environment as the fixture's release command. */
