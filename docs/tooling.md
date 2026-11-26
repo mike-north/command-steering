@@ -77,22 +77,27 @@ Add these scripts in the package, alongside its `build`, `check`, and `test` scr
 
 Replace `<unscopedPackageName>` in the documenter command with the package's actual unscoped name.
 The root supplies the pinned Extractor and Documenter CLIs. Mark exported symbols with TSDoc release
-tags and document their intent. Include `check:api-report` in the package's `check` script. Build
-declarations before running the report check. To accept an intentional surface change, run the
-package's `fix:api-report`, review the diff, then regenerate its markdown docs with `build:docs`.
+tags and document their intent. Build declarations before running the report check. To accept an
+intentional surface change, run the package's `fix:api-report`, inspect the diff, then regenerate
+its markdown docs with `build:docs`.
 Commit both the report and `docs/api/<unscopedPackageName>/`.
 
 Packages are published unscoped, or under a project organization scope.
 
-`pnpm -r --if-present` skips a package that defines no `check:api-report` script, so
-`pnpm check:api-report` first runs `scripts/check-api-coverage.ts`. A workspace package is exempt only
-when it declares `bin` (or the plugin-only marker `"commandSteering": { "pluginOnly": true }`) and
-declares none of `main`, `module`, `browser`, `exports`, `types`, `typings` or `typesVersions`.
-Every other package, including one that relies on Node's implicit `index.js` entry, fails unless it
-has an `api-extractor.json` that extends the root `api-extractor-base.json` and a `check:api-report`
-script with an `api-extractor run` command (without `--local` or `-l`, which would accept drift).
+The workspace `check:api-report` is the sole owner of report validation during aggregate `pnpm check`.
+Keep `check:api-report` and any `build:docs` that runs Extractor out of each package's `check`,
+`precheck`, and `postcheck` scripts. The coverage guard flags calls to those scripts by name and
+`pnpm run` regular expressions that select them. Run API documentation generation separately
+from the aggregate check.
 
-CI runs `pnpm build` before `pnpm check:api-report`, which recursively invokes package report checks
-in validation mode (without `--local`). Report drift fails CI. `pnpm build:docs` recursively
-regenerates markdown for packages that provide the script; it is deliberately separate from
-validation. No package or API docs are generated until an API surface exists.
+The workspace check discovers packages and verifies their report wiring. A workspace package is
+exempt from report validation only when it declares `bin` (or the plugin-only marker
+`"commandSteering": { "pluginOnly": true }`) and declares none of `main`, `module`, `browser`,
+`exports`, `types`, `typings` or `typesVersions`. Every other package, including one that relies on
+Node's implicit `index.js` entry, must have an `api-extractor.json` that extends the root
+`api-extractor-base.json`. Its `check:api-report` script must be exactly `api-extractor run` for
+single-package validation. Use `fix:api-report` to accept intentional drift.
+
+CI runs `pnpm build` before `pnpm check:api-report`. Once coverage passes, the workspace check runs
+the pinned Extractor once per eligible package with that package's config. Report drift fails CI.
+Run `pnpm build:docs` to regenerate markdown for packages that provide the script.

@@ -198,13 +198,55 @@ await test("syncpack catches workspace version drift without changing range styl
   });
 });
 
-await test("the extractor base detects API drift and produces documenter input", async () => {
-  await fixture(async (root) => {
+await test("pnpm check validates a package API report once, fails on drift, and produces documenter input", async () => {
+  await fixture(async (workspace) => {
+    // Use the workspace's actual check routing and isolate it from unrelated tooling checks.
+    const scripts = await rootSection("scripts");
+    await writeFile(
+      join(workspace, "package.json"),
+      JSON.stringify({
+        name: "command-steering",
+        version: "0.0.0",
+        private: true,
+        type: "module",
+        scripts: {
+          check: scripts.check,
+          "check:packages": scripts["check:packages"],
+          "check:workspace": scripts["check:workspace"],
+          "check:api-report": scripts["check:api-report"],
+        },
+      }),
+    );
+    await writeFile(
+      join(workspace, "pnpm-workspace.yaml"),
+      "packages:\n  - tools/*\n",
+    );
+    await mkdir(join(workspace, "scripts"));
+    await copyFile(
+      "scripts/check-api-coverage.ts",
+      join(workspace, "scripts/check-api-coverage.ts"),
+    );
+    await copyFile(
+      "api-extractor-base.json",
+      join(workspace, "api-extractor-base.json"),
+    );
+
+    const root = join(workspace, "tools/example");
+    await mkdir(root, { recursive: true });
     await mkdir(join(root, "dist"));
     await mkdir(join(root, "api-report"));
     await writeFile(
       join(root, "package.json"),
-      JSON.stringify({ name: "example", version: "0.1.0" }),
+      JSON.stringify({
+        name: "example",
+        version: "0.1.0",
+        types: "./dist/index.d.ts",
+        scripts: {
+          check: "pnpm run check:api-report-format",
+          "check:api-report-format": "echo report format check ran",
+          "check:api-report": "api-extractor run",
+        },
+      }),
     );
     await writeFile(
       join(root, "tsconfig.json"),
@@ -216,7 +258,7 @@ await test("the extractor base detects API drift and produces documenter input",
     const configPath = join(root, "api-extractor.json");
     await writeFile(
       configPath,
-      JSON.stringify({ extends: resolve("api-extractor-base.json") }),
+      JSON.stringify({ extends: "../../api-extractor-base.json" }),
     );
     const declaration = join(root, "dist/index.d.ts");
     await writeFile(
@@ -237,7 +279,19 @@ await test("the extractor base detects API drift and produces documenter input",
       "a missing committed report must fail",
     );
     assert.equal(invoke(true).succeeded, true);
-    assert.equal(invoke(false).succeeded, true);
+
+    const check = () =>
+      spawnSync("pnpm", ["check"], { cwd: workspace, encoding: "utf8" });
+    const valid = check();
+    assert.ifError(valid.error);
+    const output = valid.stdout + valid.stderr;
+    assert.equal(valid.status, 0, output);
+    assert.match(output, /check:packages: report format check ran/);
+    assert.equal(
+      output.match(/API Extractor completed successfully/g)?.length,
+      1,
+      output,
+    );
     const result = spawnSync(
       fileURLToPath(
         new URL(
@@ -253,15 +307,20 @@ await test("the extractor base detects API drift and produces documenter input",
       await readFile(join(root, "docs/api/example.greet.md"), "utf8"),
       /greet/,
     );
+    const reportPath = join(root, "api-report/example.api.md");
+    const committedReport = await readFile(reportPath, "utf8");
     await writeFile(
       declaration,
       "/** The public greeting. @public */\nexport declare function greet(name: string): string;\n",
     );
-    assert.equal(
-      invoke(false).succeeded,
-      false,
-      "a changed signature must fail without updating the report",
+    const drifted = check();
+    assert.ifError(drifted.error);
+    assert.equal(drifted.status, 1, drifted.stdout + drifted.stderr);
+    assert.match(
+      drifted.stdout + drifted.stderr,
+      /You have changed the API signature for this project/,
     );
+    assert.equal(await readFile(reportPath, "utf8"), committedReport);
   });
 });
 
@@ -452,10 +511,6 @@ await test("engines.node allows Node 24 or later with no upper bound, and .nvmrc
 await test("CI runs the API report check, which covers package discovery and every workspace package", async () => {
   const scripts = await rootSection("scripts");
   assert.match(String(scripts["check:api-report"]), /check-api-coverage\.ts/);
-  assert.match(
-    String(scripts["check:api-report"]),
-    /pnpm -r --if-present check:api-report/,
-  );
   assert.match(String(scripts["check:workspace"]), /api-report/);
   const workflow = await readFile(".github/workflows/ci.yml", "utf8");
   assert.match(workflow, /run: pnpm check:api-report/);
@@ -574,33 +629,190 @@ await test("a check:api-report script using --local or -l fails the coverage gua
       wiredFiles,
     );
     assert.notEqual(result.status, 0, flag);
-    assert.match(result.output, /would accept drift/);
+    assert.match(
+      result.output,
+      /check:api-report must be exactly "api-extractor run"/,
+    );
   }
 });
 
-await test("a check:api-report script that only mentions api-extractor run does not count", async () => {
+await test("check:api-report requires the exact validation command", async () => {
   for (const script of [
+    "api-extractor run; echo done",
+    "tsc --noEmit && api-extractor run",
     "echo api-extractor run",
     "# api-extractor run",
     "api-extractor runx",
     "tsc",
+    "api-extractor run || true",
+    "api-extractor run | tee report.log",
+    "api-extractor run\necho done",
+    "api-extractor run &",
+    'api-extractor run "--local"',
+    "api-extractor run --config alternate.json",
+    "api-extractor run --verbose",
+    "api-extractor  run",
   ]) {
     const result = await coverage(
       { types: wired.types, scripts: { "check:api-report": script } },
       wiredFiles,
     );
     assert.notEqual(result.status, 0, script);
-    assert.match(result.output, /no check:api-report script/);
+    assert.match(
+      result.output,
+      /check:api-report must be exactly "api-extractor run"/,
+    );
   }
 });
 
-await test("api-extractor run as one segment of a compound check:api-report script counts", async () => {
+await test("the coverage guard rejects check:api-report in any package's check script", async () => {
+  for (const manifest of [wired, { bin: { example: "./cli.js" } }]) {
+    const result = await coverage(
+      {
+        ...manifest,
+        scripts: {
+          ...wired.scripts,
+          check: "tsc --noEmit && pnpm run 'check:api-report'",
+        },
+      },
+      wiredFiles,
+    );
+    assert.equal(result.status, 1, result.output);
+    assert.match(
+      result.output,
+      /example.*remove check:api-report from the package check script/,
+    );
+  }
+});
+
+await test("the coverage guard rejects a pnpm selector that includes check:api-report", async () => {
+  for (const check of [
+    "pnpm run '/^check:/'",
+    'tsc && pnpm run "/^check:/"',
+    "pnpm --silent run --if-present '/^check:/'",
+  ]) {
+    const result = await coverage(
+      { ...wired, scripts: { ...wired.scripts, check } },
+      wiredFiles,
+    );
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /example.*remove check:api-report/);
+  }
+});
+
+await test("a pnpm directory option still selects the package report script", async () => {
+  for (const check of [
+    "pnpm -C . run check:api-report",
+    "pnpm run -C . check:api-report",
+    "pnpm --dir=. run check:api-report",
+  ]) {
+    const result = await coverage(
+      { ...wired, scripts: { ...wired.scripts, check } },
+      wiredFiles,
+    );
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /example.*remove check:api-report/, check);
+  }
+});
+
+await test("package check lifecycle scripts leave report validation to the workspace", async () => {
+  for (const hook of ["precheck", "postcheck"]) {
+    const result = await coverage(
+      {
+        ...wired,
+        scripts: {
+          ...wired.scripts,
+          check: "tsc --noEmit",
+          [hook]: "pnpm run check:api-report",
+        },
+      },
+      wiredFiles,
+    );
+    assert.equal(result.status, 1, result.output);
+    assert.match(
+      result.output,
+      new RegExp(
+        `example.*remove check:api-report from the package ${hook} script`,
+      ),
+    );
+  }
+});
+
+await test("the aggregate skips lifecycle scripts in a package without check", async () => {
   const result = await coverage(
     {
-      types: wired.types,
-      scripts: { "check:api-report": "tsc --noEmit && api-extractor run" },
+      bin: { example: "./cli.js" },
+      scripts: { ...wired.scripts, precheck: "pnpm run check:api-report" },
     },
-    wiredFiles,
+    {},
+  );
+  assert.equal(result.status, 0, result.output);
+});
+
+await test("package check cannot run build:docs when it also runs API Extractor", async () => {
+  for (const check of ["pnpm run build:docs", "pnpm run '/^build:/'"]) {
+    const result = await coverage(
+      {
+        ...wired,
+        scripts: {
+          ...wired.scripts,
+          check,
+          "build:docs":
+            "api-extractor run && api-documenter markdown -i temp -o ../../docs/api/example",
+        },
+      },
+      wiredFiles,
+    );
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /example.*remove build:docs/, check);
+  }
+});
+
+await test("package check can run build:docs that only renders Markdown", async () => {
+  const result = await coverage(
+    {
+      bin: { example: "./cli.js" },
+      scripts: {
+        check: "pnpm run build:docs",
+        "build:docs": "api-documenter markdown -i temp -o docs/api",
+      },
+    },
+    {},
+  );
+  assert.equal(result.status, 0, result.output);
+});
+
+await test("the coverage guard accepts formatting scripts with a similar name", async () => {
+  for (const check of [
+    "pnpm run check:api-report-format",
+    "pnpm run '/^check:api-report-format$/'",
+  ]) {
+    const result = await coverage(
+      {
+        bin: { example: "./cli.js" },
+        scripts: {
+          ...wired.scripts,
+          check,
+          "check:api-report-format": "prettier --check api-report",
+        },
+      },
+      {},
+    );
+    assert.equal(result.status, 0, result.output);
+  }
+});
+
+await test("the coverage guard respects literal script names before pnpm selectors", async () => {
+  const result = await coverage(
+    {
+      bin: { example: "./cli.js" },
+      scripts: {
+        ...wired.scripts,
+        check: "pnpm run '/^check:/'",
+        "/^check:/": "tsc --noEmit",
+      },
+    },
+    {},
   );
   assert.equal(result.status, 0, result.output);
 });
@@ -618,16 +830,9 @@ await test("an api-extractor.json extending a different base file fails the cove
   }
 });
 
-await test("a fully wired package passes the coverage guard", async () => {
-  const result = await coverage(wired, wiredFiles);
-  assert.equal(result.status, 0, result.output);
-});
-
 await test("a package under a workspace glob other than packages/* is covered", async () => {
   const layout = { dir: "tools/example", globs: ["packages/*", "tools/*"] };
   const missing = await coverage({ main: "./dist/index.js" }, {}, layout);
   assert.notEqual(missing.status, 0);
   assert.match(missing.output, /example declares main/);
-  const ok = await coverage(wired, wiredFiles, layout);
-  assert.equal(ok.status, 0, ok.output);
 });
