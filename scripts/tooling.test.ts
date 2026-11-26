@@ -570,6 +570,20 @@ await test("CI runs the API report check, which covers package discovery and eve
   assert.match(await readFile("pnpm-workspace.yaml", "utf8"), /packages\/\*/);
 });
 
+await test("Knip checks nested scripts and starts from the root check commands and test files", async () => {
+  const config: unknown = JSON.parse(await readFile("knip.json", "utf8"));
+  assert.ok(isRecord(config) && isRecord(config.workspaces));
+  const root = config.workspaces["."];
+  assert.ok(isRecord(root));
+  assert.deepEqual(root.project, ["scripts/**/*.ts"]);
+  assert.ok(Array.isArray(root.entry));
+  assert.deepEqual(root.entry.slice().sort(), [
+    "scripts/*.test.ts",
+    "scripts/check-api-coverage.ts",
+    "scripts/check-release.ts",
+  ]);
+});
+
 /** Where the fixture package lives, so a workspace glob other than packages/* can be covered. */
 interface CoverageLayout {
   readonly dir?: string;

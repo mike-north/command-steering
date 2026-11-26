@@ -102,7 +102,7 @@ function changeset(
 ): string {
   const result = spawnSync(
     process.execPath,
-    [new URL(import.meta.resolve("@changesets/cli/bin.js")).pathname, ...args],
+    [fileURLToPath(import.meta.resolve("@changesets/cli/bin.js")), ...args],
     { cwd: root, encoding: "utf8" },
   );
   assert.ifError(result.error);
@@ -264,10 +264,7 @@ await test("the version command produces a 0.x version and changelog", async () 
     check(root, "versions", false);
     const result = spawnSync(
       process.execPath,
-      [
-        new URL(import.meta.resolve("@changesets/cli/bin.js")).pathname,
-        "version",
-      ],
+      [fileURLToPath(import.meta.resolve("@changesets/cli/bin.js")), "version"],
       { cwd: root, encoding: "utf8" },
     );
     assert.equal(result.status, 0, result.stdout + result.stderr);

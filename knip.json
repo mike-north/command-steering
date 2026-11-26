@@ -2,8 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.ts"],
-      "project": ["scripts/*.ts"]
+      "entry": [
+        "scripts/check-api-coverage.ts",
+        "scripts/check-release.ts",
+        "scripts/*.test.ts"
+      ],
+      "project": ["scripts/**/*.ts"]
     },
     "packages/*": {}
   }
