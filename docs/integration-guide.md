@@ -235,7 +235,7 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 ## Journey steps that imply MVP scope
 
 - Installable packaging, runtime discovery, and documented setup/trust steps per claimed surface.
-- A warm Node daemon, system-tool shell transport, cold Node fallback, and bounded valid neutral failure output.
+- A warm Node daemon, system-tool shell transport, and [bounded failure responses and cold fallback](product-principles.md#failure-behavior).
 - Host adapters with demonstrated command interception and model-visible nudge delivery.
 - A harmless installation-check rule and a way to identify the active engine and rules.
 - A versioned data rule format, command analysis through sh-analysis, and outcome/non-match corpus.
