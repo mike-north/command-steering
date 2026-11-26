@@ -17,6 +17,13 @@ import { getPackages } from "@manypkg/get-packages";
 const policy =
   "This project stays in the 0.x series until the package contracts are declared stable. There is no override flag.";
 
+/** The Changesets reader skips these exact basenames when building the release plan. */
+const reservedChangesetNames: ReadonlySet<string> = new Set([
+  "AGENTS.md",
+  "CLAUDE.md",
+  "GEMINI.md",
+]);
+
 /** Generated dependencies, caches, and isolated fixtures are outside the source scan. */
 const sourceScanExclusions: ReadonlySet<string> = new Set([
   ".git",
@@ -43,19 +50,20 @@ async function* files(
   }
 }
 
-/** G1 requires top-level changesets with ordinary mapping frontmatter. */
+/** G1 requires top-level changesets the release planner can read, with ordinary mapping frontmatter. */
 async function checkChangesets(root: string): Promise<void> {
   const directory = join(root, ".changeset");
   // Changeset placement applies even in directories excluded from the source scan.
   for await (const entry of files(directory)) {
     const path = join(entry.parentPath, entry.name);
-    const markdown = entry.name.endsWith(".md");
-    if (markdown && entry.parentPath !== directory) {
+    const markdown = entry.name.toLowerCase().endsWith(".md");
+    // The nested rule keeps the reader's exact suffix; other-case files there are not changesets.
+    if (entry.name.endsWith(".md") && entry.parentPath !== directory) {
       throw new Error(
         `Nested changeset Markdown at ${path}. Move it directly into .changeset/.`,
       );
     }
-    if (markdown && entry.name.startsWith(".")) {
+    if (entry.name.endsWith(".md") && entry.name.startsWith(".")) {
       throw new Error(
         `Changesets ignores dot-prefixed Markdown at ${path}. Rename it without a leading dot.`,
       );
@@ -70,8 +78,28 @@ async function checkChangesets(root: string): Promise<void> {
       }
       continue;
     }
-    if (!markdown || entry.name === "README.md") {
+    // Nested non-changeset files only need the link check above.
+    if (
+      !markdown ||
+      entry.name === "README.md" ||
+      entry.parentPath !== directory
+    ) {
       continue;
+    }
+    // Recognize Markdown regardless of case so the reader's exact suffix filter cannot drop it silently.
+    if (!entry.name.endsWith(".md")) {
+      throw new Error(
+        `Changesets ignores the Markdown extension at ${path}. Rename it to a changeset filename with a lowercase .md extension, such as describe-the-fix.md.`,
+      );
+    }
+    // The reader also skips every case variant of the repository's README filename.
+    if (
+      /^README\.md$/i.test(entry.name) ||
+      reservedChangesetNames.has(entry.name)
+    ) {
+      throw new Error(
+        `Changesets ignores the reserved Markdown filename at ${path}. Rename it to a different .md filename.`,
+      );
     }
     const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
     const frontmatter = /^---\n([\s\S]*?)^---\s*$/m.exec(text);

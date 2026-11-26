@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   mkdir,
@@ -9,8 +10,8 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, posix, resolve, win32 } from "node:path";
@@ -187,6 +188,15 @@ for (const location of [
   });
 }
 
+await test("G1 accepts nested files whose extension is not exactly .md", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    const path = join(root, ".changeset/.cache/LICENSE.MD");
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "# License\n");
+    check(root, "changesets", false);
+  });
+});
+
 await test("G1 rejects a dot-prefixed changeset Markdown filename", async () => {
   await fixture("0.2.0", undefined, async (root) => {
     const path = join(root, ".changeset/.draft.md");
@@ -197,13 +207,88 @@ await test("G1 rejects a dot-prefixed changeset Markdown filename", async () => 
   });
 });
 
+await test("G1 directs authors to rename changesets with reserved filenames", async () => {
+  for (const name of ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "readme.md"]) {
+    await fixture("0.2.0", undefined, async (root) => {
+      const directory = join(root, ".changeset");
+      const path = join(directory, name);
+      await writeFile(path, '---\n"example": patch\n---\nFix.\n');
+      const output = check(root, "changesets", true);
+      assert.ok(output.includes(path), output);
+      assert.match(output, /rename/i);
+
+      await rename(path, join(directory, "fix.md"));
+      check(root, "changesets", false);
+    });
+  }
+});
+
+for (const name of ["README.MD", "fix.Md"]) {
+  await test(`G1 directs authors to rename ${name} to use a lowercase .md extension`, async () => {
+    await fixture("0.2.0", undefined, async (root) => {
+      const directory = join(root, ".changeset");
+      const path = join(directory, name);
+      await writeFile(path, '---\n"example": patch\n---\nFix.\n');
+
+      const output = check(root, "changesets", true);
+      assert.ok(output.includes(path), output);
+      assert.match(output, /rename.*lowercase \.md extension/i);
+
+      await rename(path, join(directory, "visible-fix.md"));
+      check(root, "changesets", false);
+    });
+  });
+}
+
+await test("G1 accepts changeset filenames that differ in case from exact reserved names", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    for (const name of ["agents.md", "claude.md", "gemini.md"]) {
+      await writeFile(
+        join(root, ".changeset", name),
+        '---\n"example": patch\n---\nFix.\n',
+      );
+    }
+    check(root, "changesets", false);
+  });
+});
+
 await test("G1 allows unrelated links in excluded directories", async () => {
   await fixture("0.2.0", "patch", async (root) => {
     const directory = join(root, ".changeset/.cache");
     await mkdir(directory);
     await writeFile(join(root, "packages/README.md"), "# Workspace packages\n");
-    await symlink(join(root, "packages"), join(directory, "current"), "dir");
+    // A junction exercises directory-link handling without Windows symlink privileges.
+    symlinkSync(
+      join(root, "packages"),
+      join(directory, "current"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
     check(root, "changesets", false);
+  });
+});
+
+await test("G1 rejects a changeset file symlink", async (context) => {
+  await fixture("0.2.0", "patch", (root) => {
+    const path = join(root, ".changeset/linked.md");
+    try {
+      symlinkSync(join(root, ".changeset/change.md"), path, "file");
+    } catch (error) {
+      if (
+        process.platform === "win32" &&
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "EPERM"
+      ) {
+        context.skip(
+          "Windows file symlink creation requires additional privileges",
+        );
+        return;
+      }
+      throw error;
+    }
+    const output = check(root, "changesets", true);
+    assert.ok(output.includes(path), output);
+    assert.match(output, /cannot validate symbolic link/i);
   });
 });
 
