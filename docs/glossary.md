@@ -120,7 +120,7 @@ It names one rule; its reason applies to the submitted input only, not the sessi
 
 ## Nudge
 
-A nudge is a [rule](../AGENTS.md#glossary) outcome that resolves the hook to [allow](#allow) with advice. The request proceeds unaltered through normal host permission handling. The advice names the rule and explains what to prefer next time and why. A redirect stays pointer-only unless the registered rule supplies the exact invocation and evidence of an operator grant covering it in the current execution context.
+A nudge is a [rule](../AGENTS.md#glossary) outcome that resolves the hook to [allow](#allow) with advice. The request proceeds unaltered through normal host permission handling. A nudge never blocks, delays or changes the command; a changed command is a rewrite. The advice names the rule and explains what to prefer next time and why. A redirect stays pointer-only unless the registered rule supplies the exact invocation and evidence of an operator grant covering it in the current execution context.
 
 The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. It grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of that request. A nudge is a rule whose failure to fire harms nothing, so it fails open.
 
