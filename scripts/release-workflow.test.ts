@@ -199,7 +199,10 @@ await test("publish uses the release script and creates git tags and GitHub Rele
 /**
  * Keep the caller's Git environment out of a fixture: repository-local variables would redirect
  * commands to another repository, and global or system configuration (such as a global ignore
- * file) would change which files the fixture's clean-tree check sees.
+ * file) would change which files the fixture's clean-tree check sees. Git reads its default
+ * global ignore file (`$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`) even without a
+ * global config, so `core.excludesFile` is overridden too. `GIT_CONFIG_COUNT` is itself a
+ * repository-local variable, so it is set after the filter.
  */
 function fixtureEnvironment(inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const variables = execFileSync("git", ["rev-parse", "--local-env-vars"], {
@@ -214,6 +217,9 @@ function fixtureEnvironment(inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     ),
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.excludesFile",
+    GIT_CONFIG_VALUE_0: "/dev/null",
   };
 }
 
@@ -345,6 +351,11 @@ await test("publication requires a clean Git tree after validation", async (cont
         assert.match(output, /^fixture publication reached$/m);
       } else {
         assert.ok(result.status, output);
+        assert.match(
+          output,
+          /Publication requires a clean Git working tree\./,
+          output,
+        );
         assert.doesNotMatch(output, /^fixture publication reached$/m);
       }
     });

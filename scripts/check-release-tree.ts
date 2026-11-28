@@ -2,7 +2,8 @@
 import { execFileSync } from "node:child_process";
 
 try {
-  // Force untracked reporting so local Git configuration cannot hide new release inputs.
+  // Force untracked reporting so `status.showUntrackedFiles` cannot hide new release inputs.
+  // Files that Git ignores (including through `.git/info/exclude` or `core.excludesFile`) still pass.
   const status = execFileSync(
     "git",
     ["status", "--porcelain=v1", "--untracked-files=normal"],
