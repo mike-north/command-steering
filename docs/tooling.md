@@ -20,6 +20,13 @@ The root `tsconfig.json` covers the maintained tests and helpers under `scripts/
 regression suite injects an implicit parameter type into an isolated copy of a real test helper,
 requires `pnpm check` to report TS7006, and verifies that restoring the type restores a passing check.
 
+## Tests
+
+CI and publication both run the root `pnpm test`. It runs the repository tooling suites in order,
+then runs `test:packages` if they all pass. The workspace step runs the `test` script of each package
+that defines one, excludes the root directory and passes when the workspace has no packages. A
+failing package test fails the root command.
+
 ## Release gates
 
 Every package, including the private root, must have a valid 0.x SemVer version.
@@ -41,6 +48,8 @@ in `mike-north/command-steering` only:
 2. Merging that pull request makes the workflow publish every unpublished public package to npm. It
    runs `pnpm release` (build, `pnpm check`, `pnpm test`, the 0.x gates, a clean-tree check, then
    `changeset publish`), pushes one git tag per published package and creates a GitHub Release for each.
+   Immediately before publication, the clean-tree check rejects unstaged and staged changes and
+   untracked files that Git does not ignore. Ignored build outputs are allowed.
 3. With no pending changesets and no unpublished public package, no mode is selected and the workflow
    does nothing. Private packages are neither versioned nor tagged by Changesets. This is the state
    today: no public package exists.
@@ -52,7 +61,7 @@ environment and `id-token: write`, and no npm token is configured. Every job run
 may rewrite executable files and the GitHub API commit path cannot write them.
 
 The npm environment and trusted publisher are configured when a package exists. `scripts/release-workflow.test.ts`
-checks the workflow, the Changesets configuration and the no-public-package behavior.
+checks the workflow, the Changesets configuration, the clean-tree gate and the no-public-package behavior.
 
 ## Future package API reports and documentation
 
