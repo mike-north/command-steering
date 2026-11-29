@@ -50,24 +50,25 @@ async function* files(
   }
 }
 
-/** G1 requires top-level changesets the release planner can read, with ordinary mapping frontmatter. */
+/** Whether a file opens with changeset frontmatter, which marks it as intended release input. */
+async function looksLikeChangeset(path: string): Promise<boolean> {
+  const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
+  return text.startsWith("---\n");
+}
+
+/**
+ * G1 requires every changeset to sit where the release planner reads it: directly in
+ * `.changeset/`, or in `.changeset/pre/`, where `changeset version` moves consumed changesets
+ * in prerelease mode. Documentation the planner skips may sit anywhere, but a file that opens
+ * with changeset frontmatter in a place or under a name the planner skips fails, so it cannot
+ * be dropped silently. Every changeset the planner reads must have ordinary mapping frontmatter.
+ */
 async function checkChangesets(root: string): Promise<void> {
   const directory = join(root, ".changeset");
+  const pre = join(directory, "pre");
   // Changeset placement applies even in directories excluded from the source scan.
   for await (const entry of files(directory)) {
     const path = join(entry.parentPath, entry.name);
-    const markdown = entry.name.toLowerCase().endsWith(".md");
-    // The nested rule keeps the reader's exact suffix; other-case files there are not changesets.
-    if (entry.name.endsWith(".md") && entry.parentPath !== directory) {
-      throw new Error(
-        `Nested changeset Markdown at ${path}. Move it directly into .changeset/.`,
-      );
-    }
-    if (entry.name.endsWith(".md") && entry.name.startsWith(".")) {
-      throw new Error(
-        `Changesets ignores dot-prefixed Markdown at ${path}. Rename it without a leading dot.`,
-      );
-    }
     if (entry.isSymbolicLink()) {
       // Ignore links outside the source scan without inspecting their targets.
       const excluded = relative(directory, path)
@@ -78,50 +79,65 @@ async function checkChangesets(root: string): Promise<void> {
       }
       continue;
     }
-    // Nested non-changeset files only need the link check above.
-    if (
-      !markdown ||
-      entry.name === "README.md" ||
-      entry.parentPath !== directory
-    ) {
+    if (!entry.name.toLowerCase().endsWith(".md")) {
       continue;
     }
-    // Recognize Markdown regardless of case so the reader's exact suffix filter cannot drop it silently.
+    const read = entry.parentPath === directory || entry.parentPath === pre;
+    // The reader keeps only the exact lowercase suffix and skips dotfiles and reserved names.
+    const skipped =
+      !entry.name.endsWith(".md") ||
+      entry.name.startsWith(".") ||
+      /^README\.md$/i.test(entry.name) ||
+      reservedChangesetNames.has(entry.name);
+    if (read && !skipped) {
+      await checkChangeset(path);
+      continue;
+    }
+    if (!(await looksLikeChangeset(path))) {
+      // Documentation that the planner skips is allowed.
+      continue;
+    }
+    if (!read) {
+      throw new Error(
+        `Nested changeset at ${path} is never read by Changesets. Move it directly into .changeset/.`,
+      );
+    }
     if (!entry.name.endsWith(".md")) {
       throw new Error(
         `Changesets ignores the Markdown extension at ${path}. Rename it to a changeset filename with a lowercase .md extension, such as describe-the-fix.md.`,
       );
     }
-    // The reader also skips every case variant of the repository's README filename.
-    if (
-      /^README\.md$/i.test(entry.name) ||
-      reservedChangesetNames.has(entry.name)
-    ) {
+    if (entry.name.startsWith(".")) {
       throw new Error(
-        `Changesets ignores the reserved Markdown filename at ${path}. Rename it to a different .md filename.`,
+        `Changesets ignores dot-prefixed Markdown at ${path}. Rename it without a leading dot.`,
       );
     }
-    const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
-    const frontmatter = /^---\n([\s\S]*?)^---\s*$/m.exec(text);
-    if (frontmatter?.index !== 0 || frontmatter[1] === undefined) {
-      throw new Error(`Invalid changeset frontmatter: ${path}`);
+    throw new Error(
+      `Changesets ignores the reserved Markdown filename at ${path}. Rename it to a different .md filename.`,
+    );
+  }
+}
+
+/** Validate one changeset the planner reads: mapping frontmatter with no major bump. */
+async function checkChangeset(path: string): Promise<void> {
+  const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
+  const frontmatter = /^---\n([\s\S]*?)^---\s*$/m.exec(text);
+  if (frontmatter?.index !== 0 || frontmatter[1] === undefined) {
+    throw new Error(`Invalid changeset frontmatter: ${path}`);
+  }
+  for (const line of frontmatter[1].split("\n")) {
+    if (/^\s*(?:#.*)?$/.test(line)) {
+      continue;
     }
-    for (const line of frontmatter[1].split("\n")) {
-      if (/^\s*(?:#.*)?$/.test(line)) {
-        continue;
-      }
-      const declaration =
-        /^\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s:'"#][^:\n]*):\s*(?:"(major|minor|patch)"|'(major|minor|patch)'|(major|minor|patch))\s*(?:#.*)?$/.exec(
-          line,
-        );
-      if (!declaration) {
-        throw new Error(
-          `Unrecognized changeset declaration in ${path}: ${line}`,
-        );
-      }
-      if (declaration.slice(1).includes("major")) {
-        throw new Error(`Major changeset is forbidden: ${path}: ${line}`);
-      }
+    const declaration =
+      /^\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s:'"#][^:\n]*):\s*(?:"(major|minor|patch)"|'(major|minor|patch)'|(major|minor|patch))\s*(?:#.*)?$/.exec(
+        line,
+      );
+    if (!declaration) {
+      throw new Error(`Unrecognized changeset declaration in ${path}: ${line}`);
+    }
+    if (declaration.slice(1).includes("major")) {
+      throw new Error(`Major changeset is forbidden: ${path}: ${line}`);
     }
   }
 }

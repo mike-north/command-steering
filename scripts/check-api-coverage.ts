@@ -18,7 +18,12 @@
  */
 import { access, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { Extractor, ExtractorConfig } from "@microsoft/api-extractor";
+import {
+  Extractor,
+  ExtractorConfig,
+  ExtractorLogLevel,
+  type ExtractorResult,
+} from "@microsoft/api-extractor";
 import { getPackages } from "@manypkg/get-packages";
 import ts from "typescript";
 
@@ -98,23 +103,56 @@ async function checkReports(cwd: string, local: boolean): Promise<string[]> {
       );
       continue;
     }
-    const config = ExtractorConfig.loadFileAndPrepare(configPath);
-    if (!config.apiReportEnabled) {
+    try {
+      // Extractor's <lookup> would otherwise climb to the root tsconfig and resolve from there.
+      await access(join(pkg.dir, "tsconfig.json"));
+    } catch {
       problems.push(
-        `${name}: api-extractor.json must keep apiReport enabled so drift fails`,
+        `${name}: keep a tsconfig.json next to api-extractor.json so Extractor analyzes this package`,
       );
       continue;
     }
-    if (local) {
-      // Accepting a first report needs its folder; validation never creates it.
-      await mkdir(config.reportFolder, { recursive: true });
-    }
-    const result = Extractor.invoke(config, { localBuild: local });
-    if (!result.succeeded) {
+    let config: ExtractorConfig;
+    let result: ExtractorResult;
+    // Report-state messages are warnings too; count only the ones accepting a report cannot clear.
+    let analysisWarnings = 0;
+    try {
+      config = ExtractorConfig.loadFileAndPrepare(configPath);
+      if (!config.apiReportEnabled) {
+        problems.push(
+          `${name}: api-extractor.json must keep apiReport enabled so drift fails`,
+        );
+        continue;
+      }
+      if (local) {
+        // Accepting a first report needs its folder; validation never creates it.
+        await mkdir(config.reportFolder, { recursive: true });
+      }
+      result = Extractor.invoke(config, {
+        localBuild: local,
+        messageCallback: (message) => {
+          if (
+            message.logLevel === ExtractorLogLevel.Warning &&
+            !message.messageId.startsWith("console-api-report-")
+          ) {
+            analysisWarnings += 1;
+          }
+        },
+      });
+    } catch (error) {
+      // Keep checking later packages; a missing declaration usually means no build ran.
       problems.push(
-        local
-          ? `${name}: API Extractor reported errors (${String(result.errorCount)})`
-          : `${name}: API report check failed; if the change is intended, run \`pnpm fix:api-report\` and commit the report`,
+        `${name}: API Extractor could not run (did \`pnpm build\` run first?): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      continue;
+    }
+    if (result.errorCount > 0 || analysisWarnings > 0) {
+      problems.push(
+        `${name}: API Extractor reported ${String(result.errorCount)} error(s) and ${String(analysisWarnings)} analysis warning(s); fix them in the source, since accepting the report does not clear them`,
+      );
+    } else if (!result.succeeded) {
+      problems.push(
+        `${name}: API report is out of date; if the change is intended, run \`pnpm fix:api-report\` and commit the report`,
       );
     }
   }

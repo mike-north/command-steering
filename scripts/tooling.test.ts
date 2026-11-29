@@ -756,7 +756,7 @@ await test("a missing committed report fails, and --local writes one that then p
   await coverageWorkspace(typed, wiredFiles, async (run, pkg) => {
     const missing = run();
     assert.notEqual(missing.status, 0, missing.output);
-    assert.match(missing.output, /example: API report check failed/);
+    assert.match(missing.output, /example: API report is out of date/);
     const fixed = run(true);
     assert.equal(fixed.status, 0, fixed.output);
     assert.match(
@@ -781,6 +781,50 @@ await test("a changed declaration fails until the report is accepted", async () 
   });
 });
 
+await test("an analysis warning fails in both modes instead of pointing at fix:api-report", async () => {
+  await coverageWorkspace(
+    typed,
+    {
+      ...wiredFiles,
+      "dist/index.d.ts": "export declare function greet(): string;\n",
+    },
+    (run) => {
+      for (const local of [true, false]) {
+        const result = run(local);
+        assert.notEqual(result.status, 0, result.output);
+        assert.match(result.output, /1 analysis warning/);
+        assert.doesNotMatch(result.output, /fix:api-report/);
+      }
+    },
+  );
+});
+
+await test("a package without its own tsconfig.json fails with a clear message", async () => {
+  const { "tsconfig.json": _omitted, ...files } = wiredFiles;
+  const result = await coverage(typed, files);
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.output,
+    /keep a tsconfig\.json next to api-extractor\.json/,
+  );
+});
+
+await test("missing declarations are reported per package with a build hint", async () => {
+  await coverageWorkspace(
+    typed,
+    { ...wiredFiles, "dist/index.d.ts": "" },
+    async (run, pkg) => {
+      await rm(join(pkg, "dist"), { recursive: true });
+      const result = run();
+      assert.notEqual(result.status, 0);
+      assert.match(
+        result.output,
+        /example: API Extractor could not run \(did `pnpm build` run first\?\)/,
+      );
+    },
+  );
+});
+
 await test("a commented api-extractor.json is read like API Extractor reads it", async () => {
   await coverageWorkspace(
     typed,
@@ -802,7 +846,7 @@ await test("package scripts play no part: a package report script cannot mask dr
     (run) => {
       const result = run();
       assert.notEqual(result.status, 0, result.output);
-      assert.match(result.output, /example: API report check failed/);
+      assert.match(result.output, /example: API report is out of date/);
     },
   );
 });

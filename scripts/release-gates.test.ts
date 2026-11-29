@@ -173,7 +173,7 @@ await test("G1 rejects quoted major bumps in top-level changesets", async () => 
 for (const location of [
   "nested/fix.md",
   "nested/deeper/README.md",
-  "pre/fix.md",
+  "pre/nested/fix.md",
   ".cache/fix.md",
 ]) {
   await test(`G1 directs ${location} to the top-level changeset directory`, async () => {
@@ -187,6 +187,46 @@ for (const location of [
     });
   });
 }
+
+await test("G1 accepts nested and reserved-name documentation without changeset frontmatter", async () => {
+  await fixture("0.2.0", "patch", async (root) => {
+    for (const name of [
+      "AGENTS.md",
+      "CLAUDE.md",
+      "GEMINI.md",
+      "readme.md",
+      "docs/how-to.md",
+      "pre/NOTES.MD",
+    ]) {
+      const path = join(root, ".changeset", name);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "# How to write changesets\n");
+    }
+    check(root, "changesets", false);
+  });
+});
+
+await test("G1 checks the changesets that prerelease versioning moves into .changeset/pre/", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    changeset(root, ["pre", "enter", "rc"]);
+    await writeFile(
+      join(root, ".changeset/fix.md"),
+      '---\n"example": minor\n---\nFix.\n',
+    );
+    changeset(root, ["version"]);
+    await readFile(join(root, ".changeset/pre/fix.md"), "utf8");
+    check(root, "changesets", false);
+    check(root, "versions", false);
+    await writeFile(
+      join(root, ".changeset/pre/fix.md"),
+      '---\n"example": major\n---\nBreak.\n',
+    );
+    assert.match(
+      check(root, "changesets", true),
+      /Major changeset is forbidden/,
+    );
+  });
+});
 
 await test("G1 accepts nested files whose extension is not exactly .md", async () => {
   await fixture("0.2.0", undefined, async (root) => {
