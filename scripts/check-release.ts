@@ -3,8 +3,10 @@
  * checks reserve the 1.x boundary and deliberately expose no bypass mechanism.
  * They do not publish, tag, or change tracked release metadata.
  */
+import type { Dirent } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import nodePath, { join, relative, sep } from "node:path";
+
 import { assembleReleasePlan } from "@changesets/assemble-release-plan";
 import { readConfig } from "@changesets/config";
 import { readPreState } from "@changesets/pre";
@@ -15,8 +17,15 @@ import { getPackages } from "@manypkg/get-packages";
 const policy =
   "This project stays in the 0.x series until the package contracts are declared stable. There is no override flag.";
 
-/** Generated dependencies, caches, and isolated test fixtures are not sources. */
-const excluded = new Set([
+/** The Changesets reader skips these exact basenames when building the release plan. */
+const reservedChangesetNames: ReadonlySet<string> = new Set([
+  "AGENTS.md",
+  "CLAUDE.md",
+  "GEMINI.md",
+]);
+
+/** Generated dependencies, caches, and isolated fixtures are outside the source scan. */
+const sourceScanExclusions: ReadonlySet<string> = new Set([
   ".git",
   "node_modules",
   ".pnpm-store",
@@ -24,52 +33,111 @@ const excluded = new Set([
   ".tmp",
 ]);
 
-/** Enumerate repository source files independently of package workspace globs. */
-async function* files(directory: string): AsyncGenerator<string> {
+/** Enumerate files and links without following links or consulting workspace globs. */
+async function* files(
+  directory: string,
+  excludedNames?: ReadonlySet<string>,
+): AsyncGenerator<Dirent> {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (excluded.has(entry.name)) {
+    if (excludedNames?.has(entry.name)) {
       continue;
     }
-    const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      yield* files(path);
-    } else if (entry.isFile()) {
-      yield path;
-    } else if (entry.isSymbolicLink()) {
-      // Release inputs must be inspectable here rather than resolve outside the tree.
-      throw new Error(`Cannot validate symbolic link: ${path}`);
+      yield* files(join(directory, entry.name), excludedNames);
+    } else if (entry.isFile() || entry.isSymbolicLink()) {
+      yield entry;
     }
   }
 }
 
-/** G1 accepts ordinary Changesets mapping frontmatter; ambiguous YAML fails closed. */
+/** Whether a file opens with changeset frontmatter, which marks it as intended release input. */
+async function looksLikeChangeset(path: string): Promise<boolean> {
+  // Match the Changesets parser, which allows leading whitespace (including a BOM) before the fence.
+  return /^\s*---/.test(await readFile(path, "utf8"));
+}
+
+/**
+ * G1 requires every changeset to sit where the release planner reads it: directly in
+ * `.changeset/`, or in `.changeset/pre/`, where `changeset version` moves consumed changesets
+ * in prerelease mode. Documentation the planner skips may sit anywhere, but a file that opens
+ * with changeset frontmatter in a place or under a name the planner skips fails, so it cannot
+ * be dropped silently. Every changeset the planner reads must have ordinary mapping frontmatter.
+ */
 async function checkChangesets(root: string): Promise<void> {
   const directory = join(root, ".changeset");
-  for await (const path of files(directory)) {
-    if (!path.endsWith(".md") || relative(directory, path) === "README.md") {
+  const pre = join(directory, "pre");
+  // Changeset placement applies even in directories excluded from the source scan.
+  for await (const entry of files(directory)) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      // Ignore links outside the source scan without inspecting their targets.
+      const excluded = relative(directory, path)
+        .split(sep)
+        .some((name) => sourceScanExclusions.has(name));
+      if (!excluded) {
+        throw new Error(`Cannot validate symbolic link: ${path}`);
+      }
       continue;
     }
-    const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
-    const frontmatter = /^---\n([\s\S]*?)^---\s*$/m.exec(text);
-    if (frontmatter?.index !== 0 || frontmatter[1] === undefined) {
-      throw new Error(`Invalid changeset frontmatter: ${path}`);
+    if (!entry.name.toLowerCase().endsWith(".md")) {
+      continue;
     }
-    for (const line of frontmatter[1].split("\n")) {
-      if (/^\s*(?:#.*)?$/.test(line)) {
-        continue;
-      }
-      const declaration =
-        /^\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s:'"#][^:\n]*):\s*(?:"(major|minor|patch)"|'(major|minor|patch)'|(major|minor|patch))\s*(?:#.*)?$/.exec(
-          line,
-        );
-      if (!declaration) {
-        throw new Error(
-          `Unrecognized changeset declaration in ${path}: ${line}`,
-        );
-      }
-      if (declaration.slice(1).includes("major")) {
-        throw new Error(`Major changeset is forbidden: ${path}: ${line}`);
-      }
+    const read = entry.parentPath === directory || entry.parentPath === pre;
+    // The reader keeps only the exact lowercase suffix and skips dotfiles and reserved names.
+    const skipped =
+      !entry.name.endsWith(".md") ||
+      entry.name.startsWith(".") ||
+      /^README\.md$/i.test(entry.name) ||
+      reservedChangesetNames.has(entry.name);
+    if (read && !skipped) {
+      await checkChangeset(path);
+      continue;
+    }
+    if (!(await looksLikeChangeset(path))) {
+      // Documentation that the planner skips is allowed.
+      continue;
+    }
+    if (!read) {
+      throw new Error(
+        `Nested changeset at ${path} is never read by Changesets. Move it directly into .changeset/.`,
+      );
+    }
+    if (!entry.name.endsWith(".md")) {
+      throw new Error(
+        `Changesets ignores the Markdown extension at ${path}. Rename it to a changeset filename with a lowercase .md extension, such as describe-the-fix.md.`,
+      );
+    }
+    if (entry.name.startsWith(".")) {
+      throw new Error(
+        `Changesets ignores dot-prefixed Markdown at ${path}. Rename it without a leading dot.`,
+      );
+    }
+    throw new Error(
+      `Changesets ignores the reserved Markdown filename at ${path}. Rename it to a different .md filename.`,
+    );
+  }
+}
+
+/** Validate one changeset the planner reads: mapping frontmatter with no major bump. */
+async function checkChangeset(path: string): Promise<void> {
+  const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
+  const frontmatter = /^---\n([\s\S]*?)^---\s*$/m.exec(text);
+  if (frontmatter?.index !== 0 || frontmatter[1] === undefined) {
+    throw new Error(`Invalid changeset frontmatter: ${path}`);
+  }
+  for (const line of frontmatter[1].split("\n")) {
+    if (/^\s*(?:#.*)?$/.test(line)) {
+      continue;
+    }
+    const declaration =
+      /^\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s:'"#][^:\n]*):\s*(?:"(major|minor|patch)"|'(major|minor|patch)'|(major|minor|patch))\s*(?:#.*)?$/.exec(
+        line,
+      );
+    if (!declaration) {
+      throw new Error(`Unrecognized changeset declaration in ${path}: ${line}`);
+    }
+    if (declaration.slice(1).includes("major")) {
+      throw new Error(`Major changeset is forbidden: ${path}: ${line}`);
     }
   }
 }
@@ -79,7 +147,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Reserve all nonzero major versions, including prereleases targeting 1.x. */
+/** Keep manifest and projected versions in the 0.x series with a stable publication identity. */
 function assertZeroVersion(version: unknown, source: string): void {
   if (
     typeof version !== "string" ||
@@ -91,6 +159,23 @@ function assertZeroVersion(version: unknown, source: string): void {
       `${source} must have a valid 0.x version; found ${String(version)}`,
     );
   }
+  // pnpm drops build metadata on pack, but Changesets uses the literal version for lookup and tagging.
+  if (version.includes("+")) {
+    throw new Error(
+      `Build metadata is forbidden in ${source} version ${version}. Remove the + suffix.`,
+    );
+  }
+}
+
+/**
+ * Match the exact manifest filename using the path conventions of the source filesystem.
+ * @internal
+ */
+export function isPackageManifest(
+  path: string,
+  pathFlavor: Pick<typeof nodePath, "basename"> = nodePath,
+): boolean {
+  return pathFlavor.basename(path) === "package.json";
 }
 
 /**
@@ -99,8 +184,13 @@ function assertZeroVersion(version: unknown, source: string): void {
  * project's stability policy. The Changesets plan independently guards next versions.
  */
 async function checkVersions(root: string): Promise<void> {
-  for await (const path of files(root)) {
-    if (!path.endsWith("/package.json")) {
+  for await (const entry of files(root, sourceScanExclusions)) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      // Release inputs must be inspectable without following links out of the source tree.
+      throw new Error(`Cannot validate symbolic link: ${path}`);
+    }
+    if (!isPackageManifest(path)) {
       continue;
     }
     const manifest: unknown = JSON.parse(await readFile(path, "utf8"));
@@ -110,11 +200,22 @@ async function checkVersions(root: string): Promise<void> {
     assertZeroVersion(manifest.version, path);
   }
 
+  // Workspace discovery can include packages outside the source scan, even with an empty plan.
+  const packages = await getPackages(root);
+  if (packages.rootPackage !== undefined) {
+    assertZeroVersion(
+      packages.rootPackage.packageJson.version,
+      join(packages.rootPackage.dir, "package.json"),
+    );
+  }
+  for (const { dir, packageJson } of packages.packages) {
+    assertZeroVersion(packageJson.version, join(dir, "package.json"));
+  }
+
   // Use the same supported planner and inputs as Changesets version/status.
   // Status also enforces changed-package eligibility against Git history, which
   // is unrelated to the version boundary and rejects consumed-changeset states.
   // An empty next plan is valid; config, dependency, and prerelease errors are not.
-  const packages = await getPackages(root);
   const result = await readConfig(packages.rootDir, packages);
   if (result.errors !== undefined) {
     throw new Error(`Invalid Changesets config: ${result.errors.join("; ")}`);
@@ -140,21 +241,28 @@ async function checkVersions(root: string): Promise<void> {
   }
 }
 
-try {
-  const mode = process.argv[2];
-  if (process.argv.length !== 3) {
-    throw new Error("Expected exactly one gate name: changesets or versions");
+/** Report the selected gate's result through the release check's CLI contract. */
+async function main(): Promise<void> {
+  try {
+    const mode = process.argv[2];
+    if (process.argv.length !== 3) {
+      throw new Error("Expected exactly one gate name: changesets or versions");
+    }
+    if (mode === "changesets") {
+      await checkChangesets(process.cwd());
+    } else if (mode === "versions") {
+      await checkVersions(process.cwd());
+    } else {
+      throw new Error("Unknown gate; expected changesets or versions");
+    }
+    console.log(`Release gate passed: ${mode}`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    console.error(policy);
+    process.exitCode = 1;
   }
-  if (mode === "changesets") {
-    await checkChangesets(process.cwd());
-  } else if (mode === "versions") {
-    await checkVersions(process.cwd());
-  } else {
-    throw new Error("Unknown gate; expected changesets or versions");
-  }
-  console.log(`Release gate passed: ${mode}`);
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  console.error(policy);
-  process.exitCode = 1;
+}
+
+if (import.meta.main || process.argv[1] === import.meta.filename) {
+  await main();
 }

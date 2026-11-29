@@ -557,17 +557,34 @@ await test("engines.node allows Node 24 or later with no upper bound, and .nvmrc
   assert.ok(Number(nvmrc[1]) >= 24, ".nvmrc must satisfy the engines floor");
 });
 
-await test("CI runs the API report check, which covers package discovery and every workspace package", async () => {
+await test("the root runs API Extractor itself, and CI runs that check", async () => {
   const scripts = await rootSection("scripts");
-  assert.match(String(scripts["check:api-report"]), /check-api-coverage\.ts/);
-  assert.match(
-    String(scripts["check:api-report"]),
-    /pnpm -r --if-present check:api-report/,
+  assert.equal(
+    scripts["check:api-report"],
+    "node scripts/check-api-coverage.ts",
+  );
+  assert.equal(
+    scripts["fix:api-report"],
+    "node scripts/check-api-coverage.ts --local",
   );
   assert.match(String(scripts["check:workspace"]), /api-report/);
   const workflow = await readFile(".github/workflows/ci.yml", "utf8");
   assert.match(workflow, /run: pnpm check:api-report/);
   assert.match(await readFile("pnpm-workspace.yaml", "utf8"), /packages\/\*/);
+});
+
+await test("Knip checks nested scripts and starts from the root check commands and test files", async () => {
+  const config: unknown = JSON.parse(await readFile("knip.json", "utf8"));
+  assert.ok(isRecord(config) && isRecord(config.workspaces));
+  const root = config.workspaces["."];
+  assert.ok(isRecord(root));
+  assert.deepEqual(root.project, ["scripts/**/*.ts"]);
+  assert.ok(Array.isArray(root.entry));
+  assert.deepEqual(root.entry.slice().sort(), [
+    "scripts/*.test.ts",
+    "scripts/check-api-coverage.ts",
+    "scripts/check-release.ts",
+  ]);
 });
 
 /** Where the fixture package lives, so a workspace glob other than packages/* can be covered. */
@@ -576,16 +593,32 @@ interface CoverageLayout {
   readonly globs?: readonly string[];
 }
 
-/** Run the coverage guard in a temporary workspace holding one fixture package. */
-async function coverage(
+/** Outcome of one run of the root report check. */
+interface CoverageRun {
+  readonly status: number | null;
+  readonly output: string;
+}
+
+/**
+ * Build a temporary workspace holding one fixture package and the root Extractor base, then
+ * hand the caller a runner for the root report check (optionally in `--local` mode).
+ */
+async function coverageWorkspace(
   manifest: Record<string, unknown>,
   files: Readonly<Record<string, string>>,
+  use: (
+    run: (local?: boolean) => CoverageRun,
+    pkg: string,
+  ) => Promise<void> | void,
   layout: CoverageLayout = {},
-): Promise<{ status: number | null; output: string }> {
-  let result = { status: null as number | null, output: "" };
+): Promise<void> {
   await fixture(async (root) => {
     const pkg = join(root, layout.dir ?? "packages/example");
     await mkdir(pkg, { recursive: true });
+    await copyFile(
+      "api-extractor-base.json",
+      join(root, "api-extractor-base.json"),
+    );
     await writeFile(
       join(root, "package.json"),
       JSON.stringify({ name: "fixture-root", version: "0.0.0", private: true }),
@@ -600,59 +633,80 @@ async function coverage(
       JSON.stringify({ name: "example", version: "0.1.0", ...manifest }),
     );
     for (const [name, text] of Object.entries(files)) {
+      await mkdir(dirname(join(pkg, name)), { recursive: true });
       await writeFile(join(pkg, name), text);
     }
-    const run = spawnSync(
-      process.execPath,
-      [resolve("scripts/check-api-coverage.ts")],
-      { cwd: root, encoding: "utf8" },
-    );
-    result = { status: run.status, output: run.stdout + run.stderr };
+    const run = (local = false): CoverageRun => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          resolve("scripts/check-api-coverage.ts"),
+          ...(local ? ["--local"] : []),
+        ],
+        { cwd: root, encoding: "utf8" },
+      );
+      return { status: result.status, output: result.stdout + result.stderr };
+    };
+    await use(run, pkg);
   });
-  return result;
 }
 
-const wired = {
-  scripts: { "check:api-report": "api-extractor run" },
-  types: "./dist/index.d.ts",
-};
+/** Run the root report check once in a fresh fixture workspace. */
+async function coverage(
+  manifest: Record<string, unknown>,
+  files: Readonly<Record<string, string>>,
+  layout: CoverageLayout = {},
+): Promise<CoverageRun> {
+  let outcome: CoverageRun = { status: null, output: "" };
+  await coverageWorkspace(
+    manifest,
+    files,
+    (run) => {
+      outcome = run();
+    },
+    layout,
+  );
+  return outcome;
+}
+
+const typed = { types: "./dist/index.d.ts" };
 const baseConfig = JSON.stringify({
   extends: "../../api-extractor-base.json",
 });
-const wiredFiles = { "api-extractor.json": baseConfig };
+const declaration =
+  "/** The public greeting. @public */\nexport declare function greet(): string;\n";
+const wiredFiles = {
+  "api-extractor.json": baseConfig,
+  "tsconfig.json": JSON.stringify({ include: ["dist/*.d.ts"] }),
+  "dist/index.d.ts": declaration,
+};
 
-await test("a package with a programmatic entrypoint but no check:api-report script fails the coverage guard", async () => {
-  const result = await coverage({ types: "./dist/index.d.ts" }, wiredFiles);
+await test("a package with a programmatic entrypoint but no api-extractor.json fails", async () => {
+  const result = await coverage({ main: "./dist/index.js" }, {});
   assert.notEqual(result.status, 0);
-  assert.match(result.output, /example declares types.*check:api-report/);
-});
-
-await test("a package with a runtime entrypoint but no api-extractor.json fails the coverage guard", async () => {
-  const result = await coverage(
-    { main: "./dist/index.js", scripts: wired.scripts },
-    {},
+  assert.match(
+    result.output,
+    /example declares main but has no api-extractor\.json/,
   );
-  assert.notEqual(result.status, 0);
-  assert.match(result.output, /has no api-extractor\.json/);
 });
 
-await test("a package with no entry fields and no bin has an implicit index.js entry and needs wiring", async () => {
+await test("a package with no entry fields and no bin has an implicit index.js entry and needs a report", async () => {
   const result = await coverage({ files: ["index.js"] }, {});
   assert.notEqual(result.status, 0);
   assert.match(result.output, /not marked executable-only/);
 });
 
-await test("a bin-only package is exempt from the coverage guard", async () => {
+await test("a bin-only package is exempt from the report check", async () => {
   const result = await coverage({ bin: { example: "./cli.js" } }, {});
   assert.equal(result.status, 0, result.output);
 });
 
-await test("a package marked plugin-only with no entry fields is exempt from the coverage guard", async () => {
+await test("a package marked plugin-only with no entry fields is exempt from the report check", async () => {
   const result = await coverage({ commandSteering: { pluginOnly: true } }, {});
   assert.equal(result.status, 0, result.output);
 });
 
-await test("a package with bin and exports still needs report wiring", async () => {
+await test("a package with bin and exports still needs a report", async () => {
   const result = await coverage(
     { bin: { example: "./cli.js" }, exports: "./dist/index.js" },
     {},
@@ -672,53 +726,13 @@ await test("conditional and subpath exports are detected as a programmatic entry
   }
 });
 
-await test("a check:api-report script using --local or -l fails the coverage guard", async () => {
-  for (const flag of ["--local", "-l"]) {
-    const result = await coverage(
-      {
-        types: wired.types,
-        scripts: { "check:api-report": `api-extractor run ${flag}` },
-      },
-      wiredFiles,
-    );
-    assert.notEqual(result.status, 0, flag);
-    assert.match(result.output, /would accept drift/);
-  }
-});
-
-await test("a check:api-report script that only mentions api-extractor run does not count", async () => {
-  for (const script of [
-    "echo api-extractor run",
-    "# api-extractor run",
-    "api-extractor runx",
-    "tsc",
-  ]) {
-    const result = await coverage(
-      { types: wired.types, scripts: { "check:api-report": script } },
-      wiredFiles,
-    );
-    assert.notEqual(result.status, 0, script);
-    assert.match(result.output, /no check:api-report script/);
-  }
-});
-
-await test("api-extractor run as one segment of a compound check:api-report script counts", async () => {
-  const result = await coverage(
-    {
-      types: wired.types,
-      scripts: { "check:api-report": "tsc --noEmit && api-extractor run" },
-    },
-    wiredFiles,
-  );
-  assert.equal(result.status, 0, result.output);
-});
-
-await test("an api-extractor.json extending a different base file fails the coverage guard", async () => {
+await test("an api-extractor.json extending a different base file fails", async () => {
   for (const extendsPath of [
     undefined,
     "../../elsewhere/api-extractor-base.json",
   ]) {
-    const result = await coverage(wired, {
+    const result = await coverage(typed, {
+      ...wiredFiles,
       "api-extractor.json": JSON.stringify({ extends: extendsPath }),
     });
     assert.notEqual(result.status, 0, String(extendsPath));
@@ -726,9 +740,115 @@ await test("an api-extractor.json extending a different base file fails the cove
   }
 });
 
-await test("a fully wired package passes the coverage guard", async () => {
-  const result = await coverage(wired, wiredFiles);
-  assert.equal(result.status, 0, result.output);
+await test("an api-extractor.json that disables API reports fails", async () => {
+  const result = await coverage(typed, {
+    ...wiredFiles,
+    "api-extractor.json": JSON.stringify({
+      extends: "../../api-extractor-base.json",
+      apiReport: { enabled: false },
+    }),
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /must keep apiReport enabled/);
+});
+
+await test("a missing committed report fails, and --local writes one that then passes", async () => {
+  await coverageWorkspace(typed, wiredFiles, async (run, pkg) => {
+    const missing = run();
+    assert.notEqual(missing.status, 0, missing.output);
+    assert.match(missing.output, /example: API report is out of date/);
+    const fixed = run(true);
+    assert.equal(fixed.status, 0, fixed.output);
+    assert.match(
+      await readFile(join(pkg, "api-report/example.api.md"), "utf8"),
+      /greet\(\): string/,
+    );
+    const clean = run();
+    assert.equal(clean.status, 0, clean.output);
+  });
+});
+
+await test("a changed declaration fails until the report is accepted", async () => {
+  await coverageWorkspace(typed, wiredFiles, async (run, pkg) => {
+    assert.equal(run(true).status, 0);
+    await writeFile(
+      join(pkg, "dist/index.d.ts"),
+      "/** The public greeting. @public */\nexport declare function greet(name: string): string;\n",
+    );
+    const drift = run();
+    assert.notEqual(drift.status, 0, drift.output);
+    assert.match(drift.output, /pnpm fix:api-report/);
+  });
+});
+
+await test("an analysis warning fails in both modes instead of pointing at fix:api-report", async () => {
+  await coverageWorkspace(
+    typed,
+    {
+      ...wiredFiles,
+      "dist/index.d.ts": "export declare function greet(): string;\n",
+    },
+    (run) => {
+      for (const local of [true, false]) {
+        const result = run(local);
+        assert.notEqual(result.status, 0, result.output);
+        assert.match(result.output, /1 analysis warning/);
+        assert.doesNotMatch(result.output, /fix:api-report/);
+      }
+    },
+  );
+});
+
+await test("a package without its own tsconfig.json fails with a clear message", async () => {
+  const { "tsconfig.json": _omitted, ...files } = wiredFiles;
+  const result = await coverage(typed, files);
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.output,
+    /keep a tsconfig\.json next to api-extractor\.json/,
+  );
+});
+
+await test("missing declarations are reported per package with a build hint", async () => {
+  await coverageWorkspace(
+    typed,
+    { ...wiredFiles, "dist/index.d.ts": "" },
+    async (run, pkg) => {
+      await rm(join(pkg, "dist"), { recursive: true });
+      const result = run();
+      assert.notEqual(result.status, 0);
+      assert.match(
+        result.output,
+        /example: API Extractor could not run \(did `pnpm build` run first\?\)/,
+      );
+    },
+  );
+});
+
+await test("a commented api-extractor.json is read like API Extractor reads it", async () => {
+  await coverageWorkspace(
+    typed,
+    {
+      ...wiredFiles,
+      "api-extractor.json": `// Generated by api-extractor init, then trimmed.\n{\n  /* The shared base. */\n  "extends": "../../api-extractor-base.json"\n}\n`,
+    },
+    (run) => {
+      const result = run(true);
+      assert.equal(result.status, 0, result.output);
+    },
+  );
+});
+
+await test("package scripts play no part: a package report script cannot mask drift", async () => {
+  await coverageWorkspace(
+    { ...typed, scripts: { "check:api-report": "true", check: "true" } },
+    wiredFiles,
+    (run) => {
+      const result = run();
+      assert.notEqual(result.status, 0, result.output);
+      assert.match(result.output, /example: API report is out of date/);
+    },
+  );
 });
 
 await test("a package under a workspace glob other than packages/* is covered", async () => {
@@ -736,6 +856,27 @@ await test("a package under a workspace glob other than packages/* is covered", 
   const missing = await coverage({ main: "./dist/index.js" }, {}, layout);
   assert.notEqual(missing.status, 0);
   assert.match(missing.output, /example declares main/);
-  const ok = await coverage(wired, wiredFiles, layout);
-  assert.equal(ok.status, 0, ok.output);
+  await coverageWorkspace(
+    typed,
+    wiredFiles,
+    (run) => {
+      assert.notEqual(run().status, 0);
+      assert.equal(run(true).status, 0);
+      const clean = run();
+      assert.equal(clean.status, 0, clean.output);
+    },
+    layout,
+  );
+});
+
+await test("the check rejects unknown arguments", async () => {
+  await coverageWorkspace({ bin: { example: "./cli.js" } }, {}, () => {
+    const result = spawnSync(
+      process.execPath,
+      [resolve("scripts/check-api-coverage.ts"), "--force"],
+      { encoding: "utf8" },
+    );
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Usage/);
+  });
 });

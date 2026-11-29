@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   mkdir,
@@ -9,12 +10,15 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { isPackageManifest } from "./check-release.ts";
 
 /** Every failure must explain the 0.x rule and the absence of a bypass. */
 const policy =
@@ -102,7 +106,7 @@ function changeset(
 ): string {
   const result = spawnSync(
     process.execPath,
-    [new URL(import.meta.resolve("@changesets/cli/bin.js")).pathname, ...args],
+    [fileURLToPath(import.meta.resolve("@changesets/cli/bin.js")), ...args],
     { cwd: root, encoding: "utf8" },
   );
   assert.ifError(result.error);
@@ -153,14 +157,202 @@ await test("a 0.x manifest and minor changeset pass both gates", async () => {
   });
 });
 
-await test("G1 checks nested changesets and quoted bumps", async () => {
+await test("G1 rejects quoted major bumps in top-level changesets", async () => {
   await fixture("0.2.0", undefined, async (root) => {
-    await mkdir(join(root, ".changeset/nested"));
     await writeFile(
-      join(root, ".changeset/nested/major.md"),
+      join(root, ".changeset/major.md"),
       "---\n'example': 'major' # breaking\n---\nChange.\n",
     );
-    check(root, "changesets", true);
+    assert.match(
+      check(root, "changesets", true),
+      /Major changeset is forbidden/,
+    );
+  });
+});
+
+for (const location of [
+  "nested/fix.md",
+  "nested/deeper/README.md",
+  "pre/nested/fix.md",
+  ".cache/fix.md",
+]) {
+  await test(`G1 directs ${location} to the top-level changeset directory`, async () => {
+    await fixture("0.2.0", "patch", async (root) => {
+      const path = join(root, ".changeset", location);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, '---\n"example": patch\n---\nFix.\n');
+      const output = check(root, "changesets", true);
+      assert.ok(output.includes(path), output);
+      assert.match(output, /move it directly into \.changeset\//i);
+    });
+  });
+}
+
+await test("G1 accepts nested and reserved-name documentation without changeset frontmatter", async () => {
+  await fixture("0.2.0", "patch", async (root) => {
+    for (const name of [
+      "AGENTS.md",
+      "CLAUDE.md",
+      "GEMINI.md",
+      "readme.md",
+      "docs/how-to.md",
+      "pre/NOTES.MD",
+    ]) {
+      const path = join(root, ".changeset", name);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "# How to write changesets\n");
+    }
+    check(root, "changesets", false);
+  });
+});
+
+await test("G1 recognizes misplaced changesets the way the Changesets parser does", async () => {
+  for (const [name, text] of [
+    ["nested/fix.md", '\uFEFF---\n"example": patch\n---\nFix.\n'],
+    ["AGENTS.md", '\n---\n"example": patch\n---\nFix.\n'],
+    ["nested/fix.md", '--- \n"example": patch\n---\nFix.\n'],
+    ["fix.MD", '\r\n---\r\n"example": patch\r\n---\r\nFix.\r\n'],
+  ] as const) {
+    await fixture("0.2.0", undefined, async (root) => {
+      const path = join(root, ".changeset", name);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, text);
+      const output = check(root, "changesets", true);
+      assert.ok(output.includes(path), `${name}: ${output}`);
+    });
+  }
+});
+
+await test("G1 checks the changesets that prerelease versioning moves into .changeset/pre/", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    changeset(root, ["pre", "enter", "rc"]);
+    await writeFile(
+      join(root, ".changeset/fix.md"),
+      '---\n"example": minor\n---\nFix.\n',
+    );
+    changeset(root, ["version"]);
+    await readFile(join(root, ".changeset/pre/fix.md"), "utf8");
+    check(root, "changesets", false);
+    check(root, "versions", false);
+    await writeFile(
+      join(root, ".changeset/pre/fix.md"),
+      '---\n"example": major\n---\nBreak.\n',
+    );
+    assert.match(
+      check(root, "changesets", true),
+      /Major changeset is forbidden/,
+    );
+  });
+});
+
+await test("G1 accepts nested files whose extension is not exactly .md", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    const path = join(root, ".changeset/.cache/LICENSE.MD");
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "# License\n");
+    check(root, "changesets", false);
+  });
+});
+
+await test("G1 rejects a dot-prefixed changeset Markdown filename", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    const path = join(root, ".changeset/.draft.md");
+    await writeFile(path, '---\n"example": patch\n---\nFix.\n');
+    const output = check(root, "changesets", true);
+    assert.ok(output.includes(path), output);
+    assert.match(output, /rename it.*without a leading dot/i);
+  });
+});
+
+await test("G1 directs authors to rename changesets with reserved filenames", async () => {
+  for (const name of ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "readme.md"]) {
+    await fixture("0.2.0", undefined, async (root) => {
+      const directory = join(root, ".changeset");
+      const path = join(directory, name);
+      await writeFile(path, '---\n"example": patch\n---\nFix.\n');
+      const output = check(root, "changesets", true);
+      assert.ok(output.includes(path), output);
+      assert.match(output, /rename/i);
+
+      await rename(path, join(directory, "fix.md"));
+      check(root, "changesets", false);
+    });
+  }
+});
+
+for (const name of ["README.MD", "fix.Md"]) {
+  await test(`G1 directs authors to rename ${name} to use a lowercase .md extension`, async () => {
+    await fixture("0.2.0", undefined, async (root) => {
+      const directory = join(root, ".changeset");
+      const path = join(directory, name);
+      await writeFile(path, '---\n"example": patch\n---\nFix.\n');
+
+      const output = check(root, "changesets", true);
+      assert.ok(output.includes(path), output);
+      assert.match(output, /rename.*lowercase \.md extension/i);
+
+      await rename(path, join(directory, "visible-fix.md"));
+      check(root, "changesets", false);
+    });
+  });
+}
+
+await test("G1 accepts changeset filenames that differ in case from exact reserved names", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    for (const name of ["agents.md", "claude.md", "gemini.md"]) {
+      await writeFile(
+        join(root, ".changeset", name),
+        '---\n"example": patch\n---\nFix.\n',
+      );
+    }
+    check(root, "changesets", false);
+  });
+});
+
+await test("G1 allows unrelated links in excluded directories", async () => {
+  await fixture("0.2.0", "patch", async (root) => {
+    const directory = join(root, ".changeset/.cache");
+    await mkdir(directory);
+    await writeFile(join(root, "packages/README.md"), "# Workspace packages\n");
+    // A junction exercises directory-link handling without Windows symlink privileges.
+    symlinkSync(
+      join(root, "packages"),
+      join(directory, "current"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    check(root, "changesets", false);
+  });
+});
+
+await test("G1 rejects a changeset file symlink", async (context) => {
+  await fixture("0.2.0", "patch", (root) => {
+    const path = join(root, ".changeset/linked.md");
+    try {
+      symlinkSync(join(root, ".changeset/change.md"), path, "file");
+    } catch (error) {
+      if (
+        process.platform === "win32" &&
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "EPERM"
+      ) {
+        context.skip(
+          "Windows file symlink creation requires additional privileges",
+        );
+        return;
+      }
+      throw error;
+    }
+    const output = check(root, "changesets", true);
+    assert.ok(output.includes(path), output);
+    assert.match(output, /cannot validate symbolic link/i);
+  });
+});
+
+await test("G1 allows the top-level README without changeset frontmatter", async () => {
+  await fixture("0.2.0", "patch", async (root) => {
+    await writeFile(join(root, ".changeset/README.md"), "# Release notes\n");
+    check(root, "changesets", false);
   });
 });
 
@@ -189,6 +381,25 @@ await test("G2 checks publishable manifests outside workspace globs", async () =
     );
     check(root, "versions", true);
   });
+});
+
+await test("G2 identifies package manifests by basename with Windows and POSIX paths", () => {
+  assert.equal(
+    isPackageManifest(win32.join("tools", "package.json"), win32),
+    true,
+  );
+  assert.equal(
+    isPackageManifest(win32.join("tools", "other-package.json"), win32),
+    false,
+  );
+  assert.equal(
+    isPackageManifest(posix.join("tools", "package.json"), posix),
+    true,
+  );
+  assert.equal(
+    isPackageManifest(posix.join("tools", "other\\package.json"), posix),
+    false,
+  );
 });
 
 /** Publication eligibility never grants an exception to the project's version boundary. */
@@ -264,10 +475,7 @@ await test("the version command produces a 0.x version and changelog", async () 
     check(root, "versions", false);
     const result = spawnSync(
       process.execPath,
-      [
-        new URL(import.meta.resolve("@changesets/cli/bin.js")).pathname,
-        "version",
-      ],
+      [fileURLToPath(import.meta.resolve("@changesets/cli/bin.js")), "version"],
       { cwd: root, encoding: "utf8" },
     );
     assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -327,18 +535,52 @@ await test("G2 validates complete SemVer independently of the major boundary", a
       );
     });
   }
-  for (const version of [
-    "0.8.0-rc.1",
-    "0.8.0-0",
-    "0.8.0-01a",
-    "0.8.0+01.build",
-    "0.8.0-rc.1+build.2",
-  ]) {
+  for (const version of ["0.8.0-rc.1", "0.8.0-0", "0.8.0-01a"]) {
     await fixture(version, undefined, (root) => {
       changeset(root, ["status", "--output=plan.json"]);
       check(root, "versions", false);
     });
   }
+});
+
+for (const version of ["0.8.0+01.build", "0.8.0-rc.1+build.2"]) {
+  await test(`G2 rejects build metadata in ${version}`, async () => {
+    await fixture(version, undefined, (root) => {
+      const output = check(root, "versions", true);
+      assert.match(output, /build metadata is forbidden/i);
+      assert.ok(output.includes(version), output);
+    });
+  });
+}
+
+await test("G2 checks workspace packages in excluded directories with an empty release plan", async () => {
+  await fixture("0.8.0", undefined, async (root) => {
+    await writeFile(
+      join(root, "pnpm-workspace.yaml"),
+      "packages:\n  - packages/*\n  - .tmp\n",
+    );
+    await mkdir(join(root, ".tmp"));
+    const path = join(root, ".tmp/package.json");
+    const version = "0.8.0+01.build";
+    await writeFile(path, JSON.stringify({ name: "additional", version }));
+    changeset(root, ["status", "--output=plan.json"]);
+    const plan: unknown = JSON.parse(
+      await readFile(join(root, "plan.json"), "utf8"),
+    );
+    assert.ok(isRecord(plan));
+    assert.deepEqual(plan.releases, []);
+
+    const output = check(root, "versions", true);
+    assert.match(output, /build metadata is forbidden/i);
+    assert.ok(output.includes(path), output);
+    assert.ok(output.includes(version), output);
+
+    await writeFile(
+      path,
+      JSON.stringify({ name: "additional", version: "0.8.0" }),
+    );
+    check(root, "versions", false);
+  });
 });
 
 await test("G2 accepts a shallow detached checkout without main history", async () => {

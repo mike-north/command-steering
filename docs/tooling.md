@@ -74,34 +74,32 @@ For an API package, emit declarations to `dist/index.d.ts` (override `mainEntryP
 necessary), and keep `api-extractor.json` next to its `tsconfig.json` so the default project-folder
 lookup selects the package. The base config enables a committed
 `api-report/<unscopedPackageName>.api.md` and a generated `temp/<unscopedPackageName>.api.json` model.
-Add these scripts in the package, alongside its `build`, `check`, and `test` scripts:
+Mark exported symbols with TSDoc release tags and document their intent.
+
+The root owns API report validation. `pnpm check:api-report` runs `scripts/check-api-coverage.ts`,
+which invokes API Extractor itself for every covered workspace package; it does not run or read
+package scripts, so a package needs no `check:api-report` script of its own. A
+workspace package is exempt only when it declares `bin` (or the plugin-only marker
+`"commandSteering": { "pluginOnly": true }`) and declares none of `main`, `module`, `browser`,
+`exports`, `types`, `typings` or `typesVersions`. Every other package, including one that relies on
+Node's implicit `index.js` entry, fails unless its `api-extractor.json` (comments allowed) extends
+the root `api-extractor-base.json`, keeps `apiReport` enabled, and matches its committed report.
+
+To accept an intentional surface change, build declarations, run `pnpm fix:api-report` (Extractor's
+local mode, which rewrites the committed reports), and review the diff. A package that publishes
+markdown docs can add, alongside its `build`, `check`, and `test` scripts:
 
 ```json
 {
-  "check:api-report": "api-extractor run",
-  "fix:api-report": "api-extractor run --local",
   "build:docs": "api-extractor run && api-documenter markdown -i temp -o ../../docs/api/<unscopedPackageName>"
 }
 ```
 
-Replace `<unscopedPackageName>` in the documenter command with the package's actual unscoped name.
-The root supplies the pinned Extractor and Documenter CLIs. Mark exported symbols with TSDoc release
-tags and document their intent. Include `check:api-report` in the package's `check` script. Build
-declarations before running the report check. To accept an intentional surface change, run the
-package's `fix:api-report`, review the diff, then regenerate its markdown docs with `build:docs`.
-Commit both the report and `docs/api/<unscopedPackageName>/`.
+Replace `<unscopedPackageName>` with the package's actual unscoped name. The root supplies the
+pinned Extractor and Documenter CLIs. Commit both the report and `docs/api/<unscopedPackageName>/`.
 
 Packages are published unscoped, or under a project organization scope.
 
-`pnpm -r --if-present` skips a package that defines no `check:api-report` script, so
-`pnpm check:api-report` first runs `scripts/check-api-coverage.ts`. A workspace package is exempt only
-when it declares `bin` (or the plugin-only marker `"commandSteering": { "pluginOnly": true }`) and
-declares none of `main`, `module`, `browser`, `exports`, `types`, `typings` or `typesVersions`.
-Every other package, including one that relies on Node's implicit `index.js` entry, fails unless it
-has an `api-extractor.json` that extends the root `api-extractor-base.json` and a `check:api-report`
-script with an `api-extractor run` command (without `--local` or `-l`, which would accept drift).
-
-CI runs `pnpm build` before `pnpm check:api-report`, which recursively invokes package report checks
-in validation mode (without `--local`). Report drift fails CI. `pnpm build:docs` recursively
-regenerates markdown for packages that provide the script; it is deliberately separate from
-validation. No package or API docs are generated until an API surface exists.
+CI runs `pnpm build` before `pnpm check:api-report`. Report drift fails CI. `pnpm build:docs`
+recursively regenerates markdown for packages that provide the script; it is deliberately separate
+from validation. No package or API docs are generated until an API surface exists.

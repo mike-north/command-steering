@@ -27,7 +27,8 @@
     "check:format": "prettier --check package.json tsconfig.json pnpm-workspace.yaml .changeset .github scripts eslint.config.ts .syncpackrc.json knip.json api-extractor-base.json README.md CONTRIBUTING.md docs/glossary.md docs/tooling.md CLAUDE.md SECURITY.md",
     "check:knip": "knip",
     "check:syncpack": "syncpack lint",
-    "check:api-report": "node scripts/check-api-coverage.ts && pnpm -r --if-present check:api-report",
+    "check:api-report": "node scripts/check-api-coverage.ts",
+    "fix:api-report": "node scripts/check-api-coverage.ts --local",
     "test:release-workflow": "node --test scripts/release-workflow.test.ts",
     "test:tooling": "node --test scripts/tooling.test.ts"
   },
