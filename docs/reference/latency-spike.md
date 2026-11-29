@@ -72,7 +72,7 @@ Outputs for `ls` and the pipeline carry context `ls`; the heredoc carries `cat`:
 
 No `permissionDecision: allow` is emitted. In this experiment a transport failure emits neutral `{}`
 rather than a permission grant; the product's
-[failure behavior](../product-principles.md#failure-behavior) supersedes this and denies instead. The existing hooks emit nothing on these samples;
+[failure behavior](../product-principles.md#failure-behavior) supersedes this: only a missing socket file leads to a cold evaluation, and other transport failures deny. The existing hooks emit nothing on these samples;
 their output is checked separately. Thus the baseline measures the existing
 chain's actual cost, not equivalent rule coverage or identical policy behavior.
 

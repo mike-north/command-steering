@@ -73,11 +73,11 @@ Use a total internal deadline with time reserved for any eligible fallback, the 
 
 **Acceptance case — cold engine exhausts its budget.** With an active hard deny, remove the daemon's socket file and make the hard-deny predicate stall in the cold engine. Expect the cold engine to report incomplete evaluation and the shim to deny with a message naming the unchecked hard deny, within the internal deadline. This requires an engine that can interrupt a stalled predicate, for example by evaluating in a worker under a watchdog.
 
-**Acceptance case — crashed daemon.** With only the installation-check nudge active, kill the daemon and leave its socket file. Expect a deny with the unconfirmed-decision message within the internal deadline, zero cold evaluations, and a background recovery that does not hold the hook open. After recovery succeeds, the next request receives the nudge.
+**Acceptance case — crashed daemon.** With only the installation-check nudge active, kill the daemon and leave its socket file. Expect a deny with the unconfirmed-decision message within the internal deadline, zero cold evaluations, and a background recovery that does not hold the hook open. Once recovery has finished, the next request receives the nudge.
 
 **Acceptance case — no reply.** With only the installation-check nudge active, deliver one request and drop the daemon's reply before the shim receives it. Assert a valid host deny with the unconfirmed-decision message within the internal deadline. Assert one evaluation and zero resends or cold evaluations.
 
-**Acceptance case — pause.** With the daemon stopped and Node unavailable, a request is denied with the unconfirmed-decision message. The operator starts a pause with system tools alone. The same request then receives neutral output within the internal deadline and no engine is contacted. A second start command while the pause is in effect is refused. After the pause ends, the deny returns.
+**Acceptance case — pause.** With the daemon stopped and Node unavailable, a request is denied with the unconfirmed-decision message. The operator starts a pause with system tools alone. The same request then receives neutral output within the internal deadline and no engine is contacted. After the pause ends, the deny returns.
 
 ### Host neutrality
 
