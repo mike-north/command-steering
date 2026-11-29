@@ -8,11 +8,11 @@ This guide describes your complete journey with command-steering. Items marked [
 
 You might encounter command-steering when an agent repeatedly reaches for raw API calls instead of an approved tool, when a team shares shell conventions, or through a toolfab tool that offers steering rules. Start with the [product principles](product-principles.md). Look for a demonstration in which harmless advice reaches the agent, a declined command does not run, and the agent successfully resubmits the suggested alternative.
 
-You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, failure behavior, and uninstall path. More blocks alone are not evidence of value.
+You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, [failure behavior](product-principles.md#failure-behavior), and uninstall path. When steering cannot confirm a decision, it stops the command and says so; you can [pause steering](#pause-steering) to get it out of the way. More blocks alone are not evidence of value.
 
 ## Prepare your environment
 
-You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with cold Node fallback. No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
+You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with a single cold Node evaluation when the daemon is definitely unreachable. No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
 
 [open: R1]
 
@@ -224,6 +224,12 @@ Review steering events by rule and outcome, including original/canonical/propose
 
 When one exception repeats, use `/toolfab` to give toolfab the narrow task and relevant justification examples. Review the proposed tool and its permitted invocation through your normal approval process. See the fenced [ecosystem map](../AGENTS.md#ecosystem-map) for the registration boundary. Steering must distinguish full coverage from partial help. Frequent redirects after registration suggest a discovery problem: improve how the agent finds the tool rather than celebrating more blocks.
 
+## Pause steering
+
+When steering cannot confirm a decision, for example because its daemon crashed or Node is missing, it stops the command and tells the agent to report it to you. To keep working while you investigate, use the release's documented [pause](glossary.md#pause) control. A pause works without a running engine and ends on its own; uninstalling is the permanent route.
+
+[open: R8]
+
 ## Upgrade and uninstall
 
 Upgrade through the host's installation route, read compatibility changes, preserve local rules, complete required hook trust review, and start a new session. Repeat the installation check on each surface. Engine/schema/plugin versions must agree; the daemon must not keep serving an obsolete engine unnoticed. Executable changes remain executable updates even behind an unchanged launcher. Codex's [packaging reference](https://developers.openai.com/plugins/build/plugins) describes bundled-hook trust requirements.
@@ -235,7 +241,7 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 ## Journey steps that imply MVP scope
 
 - Installable packaging, runtime discovery, and documented setup/trust steps per claimed surface.
-- A warm Node daemon, system-tool shell transport, and [bounded failure responses and cold fallback](product-principles.md#failure-behavior).
+- A warm Node daemon, system-tool shell transport, [bounded failure responses and cold fallback](product-principles.md#failure-behavior), and a pause control that works without an engine.
 - Host adapters with demonstrated command interception and model-visible nudge delivery.
 - A harmless installation-check rule and a way to identify the active engine and rules.
 - A versioned data rule format, command analysis through sh-analysis, and outcome/non-match corpus.
@@ -259,4 +265,4 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 10. **R5 — Analysis:** Matcher depth and any model-backed classification remain open; accepted coverage boundaries and bounded-cost outcome tests settle them.
 11. **R6 — Rules:** Serialization, editor/validation commands, file locations, user/project/local precedence, conflicts, inherited-rule disabling, and reload remain open; a schema, scope specification, and tested authoring journey settle them, keeping install scope distinct from rule scope.
 12. **R7 — Logs:** Location, versioned format, viewing command, retention, and command-secret handling remain open; a documented writer/reader contract and failure tests settle them without inheriting old dotfiles paths.
-13. **R8 — Lifecycle:** Upgrade/stop commands, cleanup paths, migration, rollback, and log-retention choices remain open; packaged lifecycle controls and upgrade/uninstall tests settle them, including proof that the resident service stops.
+13. **R8 — Lifecycle:** Upgrade/stop/pause commands, pause duration limits, cleanup paths, migration, rollback, and log-retention choices remain open; packaged lifecycle controls and upgrade/uninstall tests settle them, including proof that the resident service stops.
