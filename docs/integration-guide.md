@@ -226,7 +226,7 @@ When one exception repeats, use `/toolfab` to give toolfab the narrow task and r
 
 ## Pause steering
 
-When no engine can confirm a decision, for example because its daemon crashed or Node is missing, steering stops the command and tells the agent to report it to you. To keep working while you investigate, run the release's documented [pause](glossary.md#pause) command yourself, outside the agent. Under the [proposed defaults](glossary.md#pause), it needs only system tools, lifts every rule for all of your sessions on that machine, and ends on its own. Steering cannot stop an agent from running the pause command, so tell your agent to report failures rather than pause; each pause is recorded. Uninstalling is the permanent route.
+When no engine can confirm a decision, for example because its daemon crashed or Node is missing, steering stops the command and tells the agent to report it to you. To keep working while you investigate, run the release's documented [pause](glossary.md#pause) command yourself, outside the agent. Under the [proposed defaults](glossary.md#pause), it needs only system tools, lifts every rule for all of your sessions on that machine, and ends on its own. Steering cannot stop an agent from running the pause command, so tell your agent to report failures rather than pause. Pauses started with the command are recorded when recording is possible. Uninstalling is the permanent route.
 
 [open: R8]
 
