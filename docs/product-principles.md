@@ -59,19 +59,23 @@ The [latency spike](reference/latency-spike.md) measured roughly 6 ms median for
 
 ### Failure behavior
 
-Steering fails closed and loudly when it cannot confirm a decision, then gets out of the way if the operator chooses. When the shim has no validated decision from an engine, it returns a bounded deny that says what failed and names the [pause](glossary.md#pause) control. This holds whatever rules are active, because the shim cannot know them. When a running engine cannot parse the command or complete evaluation, the affected rule outcomes determine the failure direction. The [failure decision table and worked examples](glossary.md#fail-open--fail-closed) specify the decisions and messages.
+Steering fails closed and loudly when no engine returns a validated decision, then gets out of the way if the operator chooses. In that case the shim returns a bounded deny that says what failed and names the [pause](glossary.md#pause) control. This holds whatever rules are active, because the shim cannot know them. When a running engine cannot parse the command or complete evaluation, the affected rule outcomes determine the failure direction, so a nudge-only evaluation failure lets the command proceed. The [failure decision table and worked examples](glossary.md#fail-open--fail-closed) specify the decisions and messages.
+
+These guarantees hold only while the shim emits valid output before the host timeout. A shim the host kills, times out or cannot run falls under the host's own hook-failure behavior, which lets the command proceed on both supported hosts.
 
 While steering is paused, the shim emits valid, host-appropriate neutral output without contacting an engine. Neutral output resumes ordinary host permissions; it is not an explicit permission grant.
 
 **Proposed default — cold fallback.** The shim may evaluate once in cold Node only after a [definite connection failure](glossary.md#fail-open--fail-closed) establishes that the request could not have reached the daemon, and only within the remaining budget. A lost connection, timeout or malformed reply after possible delivery leaves the daemon as the sole owner of evaluation and its side effects. The exchange has one reply, so without a validated reply the shim cannot tell what the daemon decided. The shim returns the bounded deny without resending the request, evaluating it in cold Node, or opening another steering prompt.
 
-Use a total internal deadline with time reserved for any eligible fallback and for emission before the configured host timeout. Validate daemon replies; never forward unvalidated daemon bytes or print diagnostics on protocol stdout. Fault tests must cover stalled connections, failed startup, malformed replies, exhausted budgets and pauses. The [latency spike](reference/latency-spike.md#correctness-failure-behavior-and-pitfalls) used EOF to frame the request and a half-close to let the daemon send its reply.
+Use a total internal deadline with time reserved for any eligible fallback, the engine's reply and emission before the configured host timeout. Validate daemon replies; never forward unvalidated daemon bytes or print diagnostics on protocol stdout. Fault tests must cover stalled connections, failed startup, malformed replies, exhausted budgets and pauses. The [latency spike](reference/latency-spike.md#correctness-failure-behavior-and-pitfalls) used EOF to frame the request and a half-close to let the daemon send its reply.
 
-**Acceptance case — failed fallback.** With an active hard deny, establish a definite daemon connection failure. If the cold engine cannot start, or stalls while evaluating the hard-deny predicate, expect a deny with an unconfirmed-decision message that names the pause control. Both responses arrive within the internal deadline.
+**Acceptance case — cold engine cannot start.** With an active hard deny, remove the daemon's socket file and make the cold engine fail at startup. Expect a deny with the [unconfirmed-decision message](glossary.md#fail-open--fail-closed) within the internal deadline.
 
-**Acceptance case — lost reply.** With only the installation-check nudge active, deliver one request and drop the daemon's reply before the shim receives it. Assert a valid host deny with the unconfirmed-decision message within the internal deadline. Assert one evaluation and zero resends or cold evaluations.
+**Acceptance case — cold engine exhausts its budget.** With an active hard deny, remove the daemon's socket file and make the hard-deny predicate stall in the cold engine. Expect the cold engine to report incomplete evaluation and the shim to deny with a message naming the unchecked hard deny, within the internal deadline.
 
-**Acceptance case — pause.** With the daemon stopped and Node unavailable, a request is denied with a message naming the pause control. After the operator starts a pause, the same request receives neutral output within the internal deadline and no engine is contacted. After the pause ends, the deny returns.
+**Acceptance case — no reply.** With only the installation-check nudge active, deliver one request and drop the daemon's reply before the shim receives it. Assert a valid host deny with the unconfirmed-decision message within the internal deadline. Assert one evaluation and zero resends or cold evaluations.
+
+**Acceptance case — pause.** With the daemon stopped and Node unavailable, a request is denied with the unconfirmed-decision message. The operator starts a pause with system tools alone. The same request then receives neutral output within the internal deadline and no engine is contacted. After the pause ends, the deny returns.
 
 ### Host neutrality
 

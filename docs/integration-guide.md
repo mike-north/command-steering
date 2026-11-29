@@ -8,11 +8,11 @@ This guide describes your complete journey with command-steering. Items marked [
 
 You might encounter command-steering when an agent repeatedly reaches for raw API calls instead of an approved tool, when a team shares shell conventions, or through a toolfab tool that offers steering rules. Start with the [product principles](product-principles.md). Look for a demonstration in which harmless advice reaches the agent, a declined command does not run, and the agent successfully resubmits the suggested alternative.
 
-You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, [failure behavior](product-principles.md#failure-behavior), and uninstall path. When steering cannot confirm a decision, it stops the command and says so; you can [pause steering](#pause-steering) to get it out of the way. More blocks alone are not evidence of value.
+You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, [failure behavior](product-principles.md#failure-behavior), and uninstall path. When no engine can confirm a decision, steering stops the command and says so; you can [pause steering](#pause-steering) to get it out of the way. More blocks alone are not evidence of value.
 
 ## Prepare your environment
 
-You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with a single cold Node evaluation when the daemon is definitely unreachable. No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
+You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with a cold Node fallback when the daemon is definitely unreachable (see [Failure behavior](product-principles.md#failure-behavior)). No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
 
 [open: R1]
 
@@ -122,11 +122,11 @@ Steering is active for this shell call. The command may proceed.
 Shell → agent: command-steering-check
 ```
 
-Both the normal output and the model-visible advice matter. Successful command execution alone could mean the hook was absent or failed open. Record host/version, surface, engine version, active rule, and the observed advice. Repeat on every surface you use.
+Both the normal output and the model-visible advice matter. Successful command execution alone could mean the hook was absent, the host ignored a failed hook, or steering is paused. Record host/version, surface, engine version, active rule, and the observed advice. Repeat on every surface you use.
 
 [open: R3]
 
-If the advice is absent, check hook enablement/trust, rule activation, launcher path, and runtime availability in the host environment. Inspect diagnostics without placing them on hook stdout. Do not interpret a missing log entry alone as proof of failure: logging is best-effort.
+If the advice is absent, check whether steering is paused, then hook enablement/trust, rule activation and launcher path in the host environment. A missing runtime normally produces a deny with an unconfirmed-decision message, not missing advice. Inspect diagnostics without placing them on hook stdout. Do not interpret a missing log entry alone as proof of failure: logging is best-effort.
 
 ## Work with the agent each day
 
@@ -226,7 +226,7 @@ When one exception repeats, use `/toolfab` to give toolfab the narrow task and r
 
 ## Pause steering
 
-When steering cannot confirm a decision, for example because its daemon crashed or Node is missing, it stops the command and tells the agent to report it to you. To keep working while you investigate, use the release's documented [pause](glossary.md#pause) control. A pause works without a running engine and ends on its own; uninstalling is the permanent route.
+When no engine can confirm a decision, for example because its daemon crashed or Node is missing, steering stops the command and tells the agent to report it to you. To keep working while you investigate, run the release's documented [pause](glossary.md#pause) command yourself, outside the agent. It needs only system tools, lifts every rule for all of your sessions on that machine, and ends on its own. Uninstalling is the permanent route.
 
 [open: R8]
 
