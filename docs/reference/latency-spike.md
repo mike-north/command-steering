@@ -70,8 +70,9 @@ Outputs for `ls` and the pipeline carry context `ls`; the heredoc carries `cat`:
 {"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"ls"}}
 ```
 
-No `permissionDecision: allow` is emitted. A transport failure emits neutral `{}`
-rather than a permission grant. The existing hooks emit nothing on these samples;
+No `permissionDecision: allow` is emitted. In this experiment a transport failure emits neutral `{}`
+rather than a permission grant; the product's
+[failure behavior](../product-principles.md#failure-behavior) supersedes this: under its proposed defaults, only a missing socket file with time left leads to a cold evaluation, and other transport failures deny. The existing hooks emit nothing on these samples;
 their output is checked separately. Thus the baseline measures the existing
 chain's actual cost, not equivalent rule coverage or identical policy behavior.
 

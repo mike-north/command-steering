@@ -40,11 +40,13 @@ A steering outcome for a PreToolUse response, not a host field.
 
 A challenge is the requirement that the agent give a justification for why it reached for a command. It is the requirement itself, separate from what happens once the justification is given. Once justified, the challenge resolves the hook to allow, ask or deny, as the rule's author chooses:
 
-| Outcome | What happens once justified                    | Failure direction                |
-| ------- | ---------------------------------------------- | -------------------------------- |
-| Allow   | The command proceeds under normal permissions. | Fails open.                      |
-| Ask     | The justified command is put to a person.      | Fails closed.                    |
-| Deny    | The command still does not run.                | Fails closed (proposed default). |
+| Outcome | What happens once justified                    |
+| ------- | ---------------------------------------------- |
+| Allow   | The command proceeds under normal permissions. |
+| Ask     | The justified command is put to a person.      |
+| Deny    | The command still does not run.                |
+
+See the [failure decision table](#fail-open--fail-closed) for the direction of each outcome when evaluation fails.
 
 A challenge that resolves to deny exists to obtain the explanation: the record of why agents reach for the command is the point. A missing or empty justification is not a failure; the command is declined and the agent is shown how to retry.
 
@@ -68,19 +70,49 @@ A steering outcome for a PreToolUse response, not a host field. See [Hard deny](
 
 ## Fail open / fail closed
 
-These describe what happens when the engine is running but cannot decide at all, for example because input is too large, evaluation timed out, or input could not be parsed. Fail open means the command proceeds under normal host permissions. The hook steps aside, as in [allow](#allow). Fail closed means the command does not proceed on the agent's say-so. Neither is silent: the agent is told the rule could not be checked, and the event is recorded, on the same [best-effort basis](integration-guide.md#adjust-the-rules-as-you-learn) as every decision record.
+Fail open means the failure itself leaves the command subject to ordinary host permissions and any other steering decisions. Fail closed means steering stops the command because it cannot confirm a decision. Neither is silent: the agent is told what could not be checked, and a running engine records the failure on a [best-effort basis](integration-guide.md#adjust-the-rules-as-you-learn). Steering fails loudly and then gets out of the way if the operator chooses: every fail-closed message says the operator can [pause](#pause) steering. Messages point to the [pause steering](integration-guide.md#pause-steering) instructions rather than giving the command. The shim handles connection failures and reply validation within the [internal deadline](product-principles.md#failure-behavior).
 
-| Outcome                          | Failure direction                |
-| -------------------------------- | -------------------------------- |
-| Nudge                            | Fails open.                      |
-| Challenge that resolves to allow | Fails open.                      |
-| Challenge that resolves to ask   | Fails closed.                    |
-| Challenge that resolves to deny  | Fails closed (proposed default). |
-| Hard deny                        | Fails closed.                    |
+A [pause](#pause) is checked first. While steering is paused, the shim returns neutral output and nothing below applies.
 
-**Open:** In a total engine outage, the shim cannot know which rules exist; it returns [neutral output](product-principles.md#failure-behavior) and can tell the agent nothing. What steering should do in that case is not settled. The [product principles](product-principles.md#failure-behavior) say “Engine failure must fail open”; for a running engine, that conflicts with hard denies and challenges that resolve to ask, which fail closed. The principles will be reconciled separately.
+Failures come in two kinds:
 
-**Proposed default:** When failing closed and no person is present to answer, the command is refused and the agent is told to report it.
+- **Transport or engine failure.** The shim has no validated decision from any engine, or an engine answers that it could not load or validate its rule set, or the hook payload from the host is unreadable, whichever component finds that. Steering cannot know which rules are active, so it fails closed whatever they are, even when only nudges are active.
+- **Evaluation failure in a running engine.** An engine with a loaded rule set cannot parse the command or finish a rule's predicate within its evaluation budget. The engine knows which rules are affected, so each affected rule's outcome sets the direction.
+
+For an evaluation failure:
+
+- Nudges and challenges that resolve to allow fail open.
+- Hard denies and challenges that resolve to ask fail closed.
+- **Proposed default:** a challenge that resolves to deny fails closed.
+- **Proposed default:** a direct `ask` rule fails closed. (Ask is still [definition pending](#ask).)
+- **Proposed default:** a fail-closed `ask` rule or ask-resolving challenge is delivered as deny, not as an approval prompt.
+- **Proposed default:** a standalone rewrite fails open, because an unchecked predicate supplies no basis for proposing a replacement; the original command stays subject to ordinary host permissions and other steering decisions.
+- When a block offers a rewrite as an exit, the block's outcome governs its failure direction.
+
+**Proposed default — evaluation budget.** An engine stops evaluating when its evaluation budget ends, which leaves time inside the shim's internal deadline for the engine to reply and the shim to emit. A request still unfinished at that point is an evaluation failure, reported by the engine. A shim deadline that passes with no reply is a transport or engine failure.
+
+**Proposed default — incomplete evaluation.** The affected rules are all active rules if evaluation cannot start, the unfinished active rules if evaluation stops partway through, or the rule whose predicate failed if evaluation can continue. For example, if the evaluation budget ends after a nudge finishes and before a hard-deny predicate starts, the hard-deny rule is still unfinished.
+
+**Proposed default — definite connection failure.** Before writing any request byte, the shim establishes that the socket path does not exist. Every other transport failure, including a refused connection on a stale socket, means the daemon may have received the request. A Bash and `nc` shim cannot reliably tell a refused connection from a later failure, so the definition stays at what it can check. A crashed daemon that leaves a stale socket therefore ends in a deny.
+
+**Proposed default — daemon recovery.** After a missing socket, a refused or reset connection, or no reply by the internal deadline, the shim starts a background recovery for later requests. Only one recovery runs at a time per user per machine. It first probes the daemon; it stops the daemon only if the daemon does not answer the probe, then replaces a stale socket and starts a fresh daemon. A rule set that fails to load does not trigger a restart; it clears through rule reload. [open: R6] Whether a malformed reply, such as one from a daemon left over from an older version, triggers a restart belongs with daemon version handling, along with locking and probe details. [open: R1] The recovery process detaches fully from the hook, with its own session and stdio redirected away from the host's pipes, so it never holds the hook open. The shim never sends the current request to a daemon it has just started; the current request gets at most the one cold evaluation. A crashed daemon therefore denies the request that found it and, once recovery succeeds, stops denying later ones.
+
+**Validated reply.** A reply is validated when it arrives complete under the shim protocol's framing and is one of the responses the protocol allows. The exact checks a system-tool shim performs belong to the runtime contract. [open: R1]
+
+| Failure or condition                                                                                                                                                                        | Host-neutral decision                                                                                                                                                                                                                                                   | Message                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A definite connection failure (proposed default above), with at least the [time reserved for fallback](product-principles.md#failure-behavior) left, where the cold engine loads its rules. | Evaluate once in cold Node and use the validated result. If the cold engine reports incomplete evaluation, apply the evaluation rows below.                                                                                                                             | Use the cold evaluation's message, if any.                                                                                                                                                                                                                                                                                                                                       |
+| Any other transport or engine failure: no validated decision from the daemon or a cold engine within the internal deadline, or an engine that cannot load its rules.                        | Deny (fail closed) within the internal deadline, without a resend, a second evaluation or a new steering prompt.                                                                                                                                                        | The **unconfirmed-decision message**: say steering could not confirm a decision and what failed. Tell the agent to stop this attempt, report it to the operator, and continue independent work. Say the operator can pause steering, point to the pause instructions, and tell the agent not to start a pause itself.                                                            |
+| An evaluation failure in which all affected rules fail open.                                                                                                                                | Skip the affected rules. Keep completed rule decisions in effect. If no other rule decides the request, return neutral output carrying the message as added context, as a nudge's advice is carried. This row also covers an evaluation failure with no affected rules. | State the cause and which rules could not be checked.                                                                                                                                                                                                                                                                                                                            |
+| An evaluation failure in which any affected rule fails closed.                                                                                                                              | Deny (fail closed).                                                                                                                                                                                                                                                     | State the cause and name the fail-closed rules that could not be checked. If the agent's command text is malformed, say what to fix and resubmit. Otherwise tell the agent to stop this attempt, report it to the operator, and continue independent work. Say the operator can pause steering, point to the pause instructions, and tell the agent not to start a pause itself. |
+
+The second row covers every transport or engine failure that is not a definite connection failure with time left: a definite connection failure with no time left, a cold engine that cannot start or returns no result, a daemon reply that is lost, late or malformed, an engine whose rule set failed to load or validate, and an unreadable hook payload. A lost reply can carry a refusal, so the shim never resends it or evaluates again.
+
+These decisions hold only while the shim itself emits valid output before the host timeout. If the host kills the shim, times it out, or cannot run it, the host's own hook-failure behavior applies, and both supported hosts let the command proceed [unverified: H1, H3]. Bounding the shim's work inside the internal deadline exists to keep that from happening.
+
+**Worked example — malformed input.** The running engine receives `grep "` with the `prefer-rg` nudge and the `deny-direct-deploy` hard deny active. The unclosed quote prevents parsing, so neither predicate can be evaluated. The engine returns deny because the active hard deny could not be checked. The response says “Steering could not parse the command because a quote was left open, so the required `deny-direct-deploy` check could not run. If the open quote was a mistake, close it and resubmit. Otherwise stop this attempt and report it to the operator, who can pause steering as the integration guide's “Pause steering” section describes; do not start a pause yourself. You can continue independent work.”
+
+**Worked example — lost reply.** Only the `installation-check` nudge is active. The daemon crashes after receiving the request. The shim has no validated reply, so it denies. The response says “Steering could not confirm a decision because its daemon did not reply. Stop this attempt and report it to the operator. The operator can pause steering while they investigate, as the integration guide's “Pause steering” section describes; do not start a pause yourself. You can continue independent work.”
 
 ## Hard deny
 
@@ -88,7 +120,7 @@ A hard deny is a rule outcome that resolves the hook to deny whatever justificat
 
 Following [every block points somewhere](product-principles.md#every-block-points-somewhere), a hard deny's message says what to stop, what to report to the operator, and whether independent work can continue. The integration guide's [Respect a hard deny](integration-guide.md#respect-a-hard-deny) example shows this.
 
-When a hard deny rule cannot be evaluated because input is too large, evaluation timed out, input could not be parsed, or its predicate errored, the command does not proceed: a hard deny fails closed.
+When a running engine cannot evaluate a hard deny, it fails closed according to the [failure decision table](#fail-open--fail-closed).
 
 > A hard deny means this plugin offers no agent-controlled exception, not that the environment makes circumvention impossible. — [Product principles](product-principles.md#what-we-are-not-solving-for)
 
@@ -114,15 +146,13 @@ It names one rule; its reason applies to the submitted input only, not the sessi
 
 ## Neutral output
 
-**Definition pending.**
-
-> Neutral output resumes ordinary host permissions; it is not an explicit permission grant. — [Product principles](product-principles.md#failure-behavior)
+A hook response that leaves the command subject to ordinary host permissions. It is not an explicit permission grant. See [Failure behavior](product-principles.md#failure-behavior).
 
 ## Nudge
 
 A nudge is a [rule](../AGENTS.md#glossary) outcome that resolves the hook to [allow](#allow), with advice: the request proceeds unaltered and the agent is told what would have been better. It never blocks, delays or changes the command; a changed command is a rewrite. It carries advice, not a verdict: it names the rule, says what is preferred and why, and gives the form to use next time.
 
-The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. It grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of that request. A nudge is a rule whose failure to fire harms nothing, so it fails open.
+The advice must reach the model. On Claude Code that means added context, since an allow reason is not model-visible there. If the host cannot deliver it, no nudge happened. It grants nothing: host permissions still apply. It never outranks a block. It concerns later commands, since the agent reads it alongside the result of that request. A nudge is a rule whose failure to fire harms nothing, so when a running engine cannot evaluate it, it fails open. Transport and engine failures follow [fail open / fail closed](#fail-open--fail-closed).
 
 A warning that expects the agent to stop and reconsider is a challenge; a silent change to the command is a rewrite; a question to a person is an ask. None is a nudge.
 
@@ -131,9 +161,25 @@ A warning that expects the agent to stop and reconsider is a challenge; a silent
 - A repeated nudge is shown occasionally, not on every matching command.
 - An ignored nudge does not escalate automatically to a stronger outcome.
 
+## Pause
+
+An operator's temporary switch that takes steering out of the way. Steering fails loudly when it cannot confirm a decision; a pause is how the operator lets work continue while they investigate. While a pause is in effect, the shim returns [neutral output](#neutral-output) for every request without contacting an engine, so a pause works when Node or the daemon is broken. A pause lifts every rule, hard denies included.
+
+Starting a pause is the operator's decision, not the agent's. Fail-closed messages say a pause is available and where its instructions are, so the agent can relay it, and tell the agent not to start a pause itself.
+
+**Proposed default — operation.** Starting, ending and checking a pause each take one documented command that uses only system tools, so all three work when Node is unavailable. A pause ends on its own after a duration the operator chooses, and the operator can end it early. Pause state that is missing, unreadable or corrupt counts as not paused. The shim reports a pause's status without an engine. Starting and ending a pause are recorded when recording is possible.
+
+**Proposed default — reach.** A pause covers one user's steering on one machine: every session, including concurrent and unattended ones. The command that starts it says so. How an operator reaches the pause where the hook runs somewhere they have no shell, such as a desktop app or remote workspace, is open. [open: H2, H5]
+
+The operator runs the pause control outside the agent, for example in their own terminal. Steering does not try to stop an agent that runs it anyway, whether through the shell or by editing pause state: a paused shim checks no rules, so no rule could, and a rule guarding the pause while steering runs would turn every parse failure into a deny. An agent that starts a pause is circumventing steering, which is the limit named in [what we are not solving for](product-principles.md#what-we-are-not-solving-for). A pause started with the command is recorded when recording is possible; one written directly into pause state may leave no record.
+
+> A hard deny means this plugin offers no agent-controlled exception, not that the environment makes circumvention impossible. — [Product principles](product-principles.md#what-we-are-not-solving-for)
+
 ## Rewrite
 
 **Definition pending.**
+
+See the [failure decision table](#fail-open--fail-closed) for the proposed direction when a standalone rewrite predicate cannot be checked.
 
 > A rewrite supplies a canonical form, normally by declining the attempt and asking the agent to resubmit. — [Product principles](product-principles.md)
 

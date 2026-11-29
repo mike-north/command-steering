@@ -8,11 +8,11 @@ This guide describes your complete journey with command-steering. Items marked [
 
 You might encounter command-steering when an agent repeatedly reaches for raw API calls instead of an approved tool, when a team shares shell conventions, or through a toolfab tool that offers steering rules. Start with the [product principles](product-principles.md). Look for a demonstration in which harmless advice reaches the agent, a declined command does not run, and the agent successfully resubmits the suggested alternative.
 
-You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, failure behavior, and uninstall path. More blocks alone are not evidence of value.
+You judge the product by whether recovery works: the steer explains the concern, preserves the task, and does not require teaching the agent a hidden convention. Check the supported host/version list, measured overhead, [failure behavior](product-principles.md#failure-behavior), and uninstall path. When no engine can confirm a decision, steering stops the command and says so; you can [pause steering](#pause-steering) to get it out of the way. More blocks alone are not evidence of value.
 
 ## Prepare your environment
 
-You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with cold Node fallback. No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
+You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with a cold Node fallback whose conditions are a proposed default in [Failure behavior](product-principles.md#failure-behavior). No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
 
 [open: R1]
 
@@ -122,11 +122,11 @@ Steering is active for this shell call. The command may proceed.
 Shell → agent: command-steering-check
 ```
 
-Both the normal output and the model-visible advice matter. Successful command execution alone could mean the hook was absent or failed open. Record host/version, surface, engine version, active rule, and the observed advice. Repeat on every surface you use.
+Both the normal output and the model-visible advice matter. Successful command execution alone could mean the hook was absent, the host ignored a failed hook, or steering is paused. Record host/version, surface, engine version, active rule, and the observed advice. Repeat on every surface you use.
 
 [open: R3]
 
-If the advice is absent, check hook enablement/trust, rule activation, launcher path, and runtime availability in the host environment. Inspect diagnostics without placing them on hook stdout. Do not interpret a missing log entry alone as proof of failure: logging is best-effort.
+If the advice is absent, check whether steering is paused, then hook enablement/trust, rule activation and launcher path in the host environment. A missing runtime normally produces a deny with an unconfirmed-decision message, not missing advice. Inspect diagnostics without placing them on hook stdout. Do not interpret a missing log entry alone as proof of failure: logging is best-effort.
 
 ## Work with the agent each day
 
@@ -224,6 +224,12 @@ Review steering events by rule and outcome, including original/canonical/propose
 
 When one exception repeats, use `/toolfab` to give toolfab the narrow task and relevant justification examples. Review the proposed tool and its permitted invocation through your normal approval process. See the fenced [ecosystem map](../AGENTS.md#ecosystem-map) for the registration boundary. Steering must distinguish full coverage from partial help. Frequent redirects after registration suggest a discovery problem: improve how the agent finds the tool rather than celebrating more blocks.
 
+## Pause steering
+
+When no engine can confirm a decision, for example because its daemon crashed or Node is missing, steering stops the command and tells the agent to report it to you. To keep working while you investigate, run the release's documented [pause](glossary.md#pause) command yourself, outside the agent. Under the [proposed defaults](glossary.md#pause), it needs only system tools, lifts every rule for all of your sessions on that machine, and ends on its own. Steering cannot stop an agent from running the pause command, so tell your agent to report failures rather than pause. Pauses started with the command are recorded when recording is possible. Uninstalling is the permanent route.
+
+[open: R8]
+
 ## Upgrade and uninstall
 
 Upgrade through the host's installation route, read compatibility changes, preserve local rules, complete required hook trust review, and start a new session. Repeat the installation check on each surface. Engine/schema/plugin versions must agree; the daemon must not keep serving an obsolete engine unnoticed. Executable changes remain executable updates even behind an unchanged launcher. Codex's [packaging reference](https://developers.openai.com/plugins/build/plugins) describes bundled-hook trust requirements.
@@ -235,7 +241,7 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 ## Journey steps that imply MVP scope
 
 - Installable packaging, runtime discovery, and documented setup/trust steps per claimed surface.
-- A warm Node daemon, system-tool shell transport, cold Node fallback, and bounded valid neutral failure output.
+- A warm Node daemon, system-tool shell transport, [bounded failure responses and cold fallback](product-principles.md#failure-behavior), and a pause control that works without an engine.
 - Host adapters with demonstrated command interception and model-visible nudge delivery.
 - A harmless installation-check rule and a way to identify the active engine and rules.
 - A versioned data rule format, command analysis through sh-analysis, and outcome/non-match corpus.
@@ -250,13 +256,13 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 1. **R1 — Runtime:** Node versions, platforms, system utilities, runtime-path configuration, launcher/socket locations, daemon startup/ownership, and desktop execution environments remain open; a published runtime contract and platform fault tests settle them.
 2. **R2 — Packaging:** Marketplace identifiers, Codex install commands/minimum version, one-package compatibility, and adapter invocations remain open; release packaging plus installation tests on both hosts settle them, including Codex’s documented compatibility root variables.
 3. **H1 — Claude CLI:** Settings, installation, deadlines, and model-visible delivery are documented but unverified by us; a live CLI installation-check and failure test settle them.
-4. **H2 — Claude Desktop/Cowork:** Plugin controls, hook/settings support, and runtime/socket access are unverified; separate live tests settle setup and coverage without guessing CLI inheritance.
+4. **H2 — Claude Desktop/Cowork:** Plugin controls, hook/settings support, and runtime/socket access, and how an operator reaches the pause control, are unverified; separate live tests settle setup and coverage without guessing CLI inheritance.
 5. **H3 — Codex CLI:** Hook locations, enablement, concurrency, fail-open behavior, context/decision fields, PermissionRequest, and trust were researched November 2026 but remain unverified by us; live contract and installation tests settle them.
 6. **H4 — Codex desktop:** Discovery, CLI configuration sharing, execution location, restart requirements, trust, and visible delivery are unverified; desktop installation and transcript tests settle them.
-7. **H5 — IDEs:** Exact setup, CLI inheritance, tool aliases, remote workspaces, and shell coverage are unverified; tests per extension/version and execution environment settle them.
+7. **H5 — IDEs:** Exact setup, CLI inheritance, tool aliases, remote workspaces, shell coverage, and pause access from remote workspaces are unverified; tests per extension/version and execution environment settle them.
 8. **R3 — Installation check:** Rule serialization, activation, and diagnostic interfaces remain open; a packaged check rule with documented activation and a visible transcript settles them.
 9. **R4 — Justification:** Reason-quality validation, prior-block requirements, and narrower binding within compound inputs remain open; an accepted grammar/semantics specification and outcome tests settle them without claiming authenticated intent.
 10. **R5 — Analysis:** Matcher depth and any model-backed classification remain open; accepted coverage boundaries and bounded-cost outcome tests settle them.
 11. **R6 — Rules:** Serialization, editor/validation commands, file locations, user/project/local precedence, conflicts, inherited-rule disabling, and reload remain open; a schema, scope specification, and tested authoring journey settle them, keeping install scope distinct from rule scope.
 12. **R7 — Logs:** Location, versioned format, viewing command, retention, and command-secret handling remain open; a documented writer/reader contract and failure tests settle them without inheriting old dotfiles paths.
-13. **R8 — Lifecycle:** Upgrade/stop commands, cleanup paths, migration, rollback, and log-retention choices remain open; packaged lifecycle controls and upgrade/uninstall tests settle them, including proof that the resident service stops.
+13. **R8 — Lifecycle:** Upgrade/stop/pause commands, pause duration limits, cleanup paths, migration, rollback, and log-retention choices remain open; packaged lifecycle controls and upgrade/uninstall tests settle them, including proof that the resident service stops.
