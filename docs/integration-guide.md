@@ -12,7 +12,7 @@ You judge the product by whether recovery works: the steer explains the concern,
 
 ## Prepare your environment
 
-You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with a cold Node fallback when the daemon is definitely unreachable (see [Failure behavior](product-principles.md#failure-behavior)). No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
+You need an existing Node runtime, the host's shell-hook support, and the system tools required by the shell launcher. The architecture uses a Unix socket and keeps the parser warm in a Node daemon, with a cold Node fallback whose conditions are a proposed default in [Failure behavior](product-principles.md#failure-behavior). No native client is installed. The launcher must resolve an actual Node executable rather than repeatedly invoke nodenv or another version-manager shim.
 
 [open: R1]
 
@@ -226,7 +226,7 @@ When one exception repeats, use `/toolfab` to give toolfab the narrow task and r
 
 ## Pause steering
 
-When no engine can confirm a decision, for example because its daemon crashed or Node is missing, steering stops the command and tells the agent to report it to you. To keep working while you investigate, run the release's documented [pause](glossary.md#pause) command yourself, outside the agent. It needs only system tools, lifts every rule for all of your sessions on that machine, and ends on its own. Uninstalling is the permanent route.
+When no engine can confirm a decision, for example because its daemon crashed or Node is missing, steering stops the command and tells the agent to report it to you. To keep working while you investigate, run the release's documented [pause](glossary.md#pause) command yourself, outside the agent. Under the [proposed defaults](glossary.md#pause), it needs only system tools, lifts every rule for all of your sessions on that machine, and ends on its own without being extendable. Uninstalling is the permanent route.
 
 [open: R8]
 
@@ -256,10 +256,10 @@ To uninstall, disable/remove the plugin in every host and scope where installed.
 1. **R1 — Runtime:** Node versions, platforms, system utilities, runtime-path configuration, launcher/socket locations, daemon startup/ownership, and desktop execution environments remain open; a published runtime contract and platform fault tests settle them.
 2. **R2 — Packaging:** Marketplace identifiers, Codex install commands/minimum version, one-package compatibility, and adapter invocations remain open; release packaging plus installation tests on both hosts settle them, including Codex’s documented compatibility root variables.
 3. **H1 — Claude CLI:** Settings, installation, deadlines, and model-visible delivery are documented but unverified by us; a live CLI installation-check and failure test settle them.
-4. **H2 — Claude Desktop/Cowork:** Plugin controls, hook/settings support, and runtime/socket access are unverified; separate live tests settle setup and coverage without guessing CLI inheritance.
+4. **H2 — Claude Desktop/Cowork:** Plugin controls, hook/settings support, and runtime/socket access, and how an operator reaches the pause control, are unverified; separate live tests settle setup and coverage without guessing CLI inheritance.
 5. **H3 — Codex CLI:** Hook locations, enablement, concurrency, fail-open behavior, context/decision fields, PermissionRequest, and trust were researched November 2026 but remain unverified by us; live contract and installation tests settle them.
 6. **H4 — Codex desktop:** Discovery, CLI configuration sharing, execution location, restart requirements, trust, and visible delivery are unverified; desktop installation and transcript tests settle them.
-7. **H5 — IDEs:** Exact setup, CLI inheritance, tool aliases, remote workspaces, and shell coverage are unverified; tests per extension/version and execution environment settle them.
+7. **H5 — IDEs:** Exact setup, CLI inheritance, tool aliases, remote workspaces, shell coverage, and pause access from remote workspaces are unverified; tests per extension/version and execution environment settle them.
 8. **R3 — Installation check:** Rule serialization, activation, and diagnostic interfaces remain open; a packaged check rule with documented activation and a visible transcript settles them.
 9. **R4 — Justification:** Reason-quality validation, prior-block requirements, and narrower binding within compound inputs remain open; an accepted grammar/semantics specification and outcome tests settle them without claiming authenticated intent.
 10. **R5 — Analysis:** Matcher depth and any model-backed classification remain open; accepted coverage boundaries and bounded-cost outcome tests settle them.
