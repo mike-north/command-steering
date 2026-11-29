@@ -144,6 +144,114 @@ async function fixture(run: (root: string) => Promise<void>): Promise<void> {
   }
 }
 
+await test("root tests run tooling in order and propagate tooling and workspace package failures", async () => {
+  await fixture(async (root) => {
+    const manifest: unknown = JSON.parse(
+      await readFile("package.json", "utf8"),
+    );
+    assert.ok(isRecord(manifest) && isRecord(manifest.scripts));
+    const toolingSuites = [
+      "test:release-gates",
+      "test:release-workflow",
+      "test:tooling",
+    ];
+    // Record which suites actually execute, independently of pnpm's output reporter.
+    const suiteLog = join(root, "tooling.log");
+    await writeFile(
+      join(root, "tooling.cjs"),
+      [
+        "const suite = process.argv[2];",
+        'require("node:fs").appendFileSync("tooling.log", `${suite}\\n`);',
+        "if (suite === process.env.FIXTURE_FAILING_SUITE) process.exitCode = 1;",
+        "",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({
+        name: manifest.name,
+        private: true,
+        packageManager: manifest.packageManager,
+        scripts: {
+          ...manifest.scripts,
+          ...Object.fromEntries(
+            toolingSuites.map((suite) => [suite, `node tooling.cjs ${suite}`]),
+          ),
+        },
+      }),
+    );
+    // Use the workspace layout with no install step, even when pnpm includes the root.
+    const workspace = await readFile("pnpm-workspace.yaml", "utf8");
+    await writeFile(
+      join(root, "pnpm-workspace.yaml"),
+      `${workspace.trimEnd()}\nverifyDepsBeforeRun: false\nincludeWorkspaceRoot: true\n`,
+    );
+
+    /** Exercise the same entrypoint as CI and publication. */
+    const runTests = async (
+      failingSuite = "",
+    ): Promise<{ status: number | null; output: string; suites: string[] }> => {
+      await writeFile(suiteLog, "");
+      // The package test starts its own runner, so it must start outside this runner's context.
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        FIXTURE_FAILING_SUITE: failingSuite,
+      };
+      delete env.NODE_TEST_CONTEXT;
+      const result = spawnSync("pnpm", ["test"], {
+        cwd: root,
+        encoding: "utf8",
+        env,
+        timeout: 30_000,
+      });
+      assert.ifError(result.error);
+      const log = await readFile(suiteLog, "utf8");
+      return {
+        status: result.status,
+        output: result.stdout + result.stderr,
+        suites: log.split("\n").filter(Boolean),
+      };
+    };
+
+    const empty = await runTests();
+    assert.equal(empty.status, 0, empty.output);
+    assert.deepEqual(empty.suites, toolingSuites, empty.output);
+
+    const failedTooling = await runTests("test:release-gates");
+    assert.ok(failedTooling.status, failedTooling.output);
+    assert.deepEqual(
+      failedTooling.suites,
+      ["test:release-gates"],
+      failedTooling.output,
+    );
+
+    const pkg = join(root, "packages/example");
+    await mkdir(pkg, { recursive: true });
+    await writeFile(
+      join(pkg, "failure.test.cjs"),
+      'require("node:test")("workspace package test", () => { throw new Error("fixture package test failed"); });\n',
+    );
+    for (const name of ["example", manifest.name]) {
+      await writeFile(
+        join(pkg, "package.json"),
+        JSON.stringify({
+          name,
+          version: "0.0.0",
+          scripts: {
+            test: "node --test failure.test.cjs",
+            "test:tooling":
+              "node -e \"console.log('fixture package tooling ran')\"",
+          },
+        }),
+      );
+      const failing = await runTests();
+      assert.ok(failing.status, failing.output);
+      assert.match(failing.output, /fixture package test failed/);
+      assert.doesNotMatch(failing.output, /fixture package tooling ran/);
+    }
+  });
+});
+
 await test("implicit any fails type checking", async () => {
   await fixture(async (root) => {
     await writeFile(
