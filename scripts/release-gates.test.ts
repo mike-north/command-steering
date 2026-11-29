@@ -206,6 +206,23 @@ await test("G1 accepts nested and reserved-name documentation without changeset 
   });
 });
 
+await test("G1 recognizes misplaced changesets the way the Changesets parser does", async () => {
+  for (const [name, text] of [
+    ["nested/fix.md", '\uFEFF---\n"example": patch\n---\nFix.\n'],
+    ["AGENTS.md", '\n---\n"example": patch\n---\nFix.\n'],
+    ["nested/fix.md", '--- \n"example": patch\n---\nFix.\n'],
+    ["fix.MD", '\r\n---\r\n"example": patch\r\n---\r\nFix.\r\n'],
+  ] as const) {
+    await fixture("0.2.0", undefined, async (root) => {
+      const path = join(root, ".changeset", name);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, text);
+      const output = check(root, "changesets", true);
+      assert.ok(output.includes(path), `${name}: ${output}`);
+    });
+  }
+});
+
 await test("G1 checks the changesets that prerelease versioning moves into .changeset/pre/", async () => {
   await fixture("0.2.0", undefined, async (root) => {
     changeset(root, ["pre", "enter", "rc"]);

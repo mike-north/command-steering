@@ -52,8 +52,8 @@ async function* files(
 
 /** Whether a file opens with changeset frontmatter, which marks it as intended release input. */
 async function looksLikeChangeset(path: string): Promise<boolean> {
-  const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
-  return text.startsWith("---\n");
+  // Match the Changesets parser, which allows leading whitespace (including a BOM) before the fence.
+  return /^\s*---/.test(await readFile(path, "utf8"));
 }
 
 /**
