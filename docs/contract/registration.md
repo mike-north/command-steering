@@ -89,23 +89,10 @@ several engine versions reads the supported versions from `command-steering vali
 
 ## What "refused" means
 
-A registration that fails validation is refused, never loaded with a warning. When the engine
-loads a rule file and any [check](#checks) fails:
-
-- **The file contributes no rule.** It cannot match, nudge, rewrite, block or deny, in any
-  decision, until it is replaced by a file that passes.
-- **A previous version is dropped too.** If the same path held a rule that loaded earlier, that rule
-  is unloaded and fails open: it contributes nothing. A failed update never leaves an older version
-  in force.
-- **Nothing else changes.** Every other rule keeps its last good loaded state, in every scope. A
-  refused file never blocks a command and never stops steering.
-- **It is recorded.** The engine writes a `load` [decision record](decision-records.md) naming the
-  scope, file, and finding codes, once per distinct file content.
-- **It is visible.** `command-steering validate` lists the file as refused with its findings.
-
-A refused [settings file](scopes.md#settings-files) is handled differently, because dropping a
-disable list would turn rules back on: the last version of that settings file that loaded stays in
-force, and the refusal is recorded and listed the same way.
+A registration that fails validation is refused, never loaded with a warning. `validate` reports
+the file and its findings. When an engine cannot load or validate its rule set, the
+[failure decision table](../glossary.md#fail-open--fail-closed) applies. A refused settings file
+keeps its last loaded version in force; see [settings files](scopes.md#settings-files).
 
 ## The `validate` command
 
@@ -158,9 +145,7 @@ decides whether a cut `commands` list can leave the rule [unchecked](evaluation.
 
 #### Synthetic corpus
 
-An evaluation error leaves a rule [unchecked](evaluation.md#unchecked-rules), which under the
-proposed default declines the command, so a predicate that raises on ordinary input would decline
-ordinary commands. **Proposed default:** `validate` evaluates each predicate over a fixed synthetic
+An evaluation error leaves a rule [unchecked](evaluation.md#unchecked-rules), and its effect follows the [failure decision table](../glossary.md#fail-open--fail-closed). **Proposed default:** `validate` evaluates each predicate over a fixed synthetic
 corpus of contexts, with every site anchored on each of the rule's anchors, and refuses a predicate
 that raises an error for any of them (`cel/raises`). The corpus covers, at least:
 

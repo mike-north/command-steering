@@ -1,5 +1,10 @@
 # Readiness
 
+**Open boundary:** The file-hash and registry checks proposed here conflict with the
+[ecosystem map](../../AGENTS.md#command-steering), which assigns tool assessment, fingerprints
+and approval to other layers. Their replacement requires a design decision; this section is not
+a settled implementation contract.
+
 A rule that redirects the agent to a tool is only useful while that tool is usable. A rule names
 the tools its advice depends on in `requires`, and the engine checks them at every decision in
 which the rule matches. When a required tool is missing, changed or unverified, the rule contributes

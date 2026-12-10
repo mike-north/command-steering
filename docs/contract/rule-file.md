@@ -59,7 +59,9 @@ wording; the message does not repeat them.
 
 ### `nudge`
 
-The command proceeds, and the agent receives the message as model-visible context.
+A [nudge](../glossary.md#nudge) resolves to allow and delivers model-visible advice for later
+commands while the request proceeds unchanged under ordinary host permissions. It never holds or
+blocks the request and grants no permission.
 
 | Field        | Required | Meaning                                                                                     |
 | ------------ | -------- | ------------------------------------------------------------------------------------------- |

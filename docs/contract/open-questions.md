@@ -35,79 +35,43 @@ that mapping and the toolfab migration disagree.
    likely be carried locally. Options: accept it, with the exact version pin and the
    [conformance gate](matching.md#conformance-gate), carrying shims or patches locally; or vendor a
    fork. Recommendation: accept it with the pin and the gate, and carry shims or patches locally.
-6. **Evaluation failure for deny rules.** For hard-deny rules, on evaluation failure (oversized
-   input, timeout, error): fail open, as the
-   [founding principle](../product-principles.md) says for engine failure, or fail closed? The
-   options, what each does to ordinary commands, and the recommendation are set out in
-   [evaluation failure](#evaluation-failure).
 
-### Evaluation failure
+## Contract boundaries requiring a decision
 
-An [unchecked rule](evaluation.md#unchecked-rules) is one whose anchor matched a site but whose
-result was not established; [unanalyzable input](evaluation.md#unanalyzable-input) is input the
-analyzer rejected. Engine failures, such as a daemon that can't be reached, fail open under every
-option. The options:
+- **Tool readiness.** The proposed [`requires` checks](readiness.md) compare tool and registry
+  hashes before steering. The [ecosystem map](../../AGENTS.md#command-steering) places tool
+  assessment, fingerprints and approval outside steering. The external interface that should
+  replace these checks remains open.
+- **Challenge outcomes.** The proposed `block` action supports a justification that resolves to
+  allow, but the [challenge definition](../glossary.md#challenge) also permits ask and deny. The
+  rule format does not express those outcomes, and the failure direction of blocks with other
+  exits needs a mapping to the [failure decision table](../glossary.md#fail-open--fail-closed).
 
-- **A. Fail open.** An unchecked rule, and unanalyzable input, contribute a `nudge` saying the rule
-  could not be checked.
-- **B. Fail closed where the anchor matched.** An unchecked `deny`, `block` or `rewrite` contributes
-  its own verdict (a block keeps its exits). Unanalyzable input whose text names an anchor of an
-  enforced `deny` or `block` rule gets a `block`.
-- **C. Fail closed for hard denies only.** As B for `deny` rules; unchecked blocks and rewrites, and
-  unanalyzable input that names only their anchors, are treated as in A.
+## Evaluation failure
 
-What each does to ordinary commands, with [`git-no-verify`](examples/README.md#git-no-verify) as
-the deny anchored on `git`, after [windows](rule-context.md#windows),
-[long words](rule-context.md#long-words), the [timeout retry](matching.md#isolation-and-deadline)
-and the [lexical guard](evaluation.md#unanalyzable-input) have narrowed what is unchecked:
-
-| Ordinary command                                                         | A. Fail open       | B. Fail closed where anchored                                                                                  | C. Hard denies only                    |
-| ------------------------------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| A git command with more than 127 paths (`git add f1 … f130`)             | Runs               | Runs: the rule is windowed and decides it. Refused only under a rule that is not windowed, or past 4,096 words | As B                                   |
-| A commit message over 4,096 characters (`git commit -m "<5,000 chars>"`) | Runs, with a nudge | Refused once; the message says to pass the text from a file or a heredoc, and `git commit -F - <<'EOF'` runs   | As B                                   |
-| An evaluation that times out twice on a loaded machine                   | Runs, with a nudge | Refused; the message says to retry                                                                             | Refused only when the rule is a `deny` |
-| Unparseable zsh-only input that names `git` (`for f (*.ts) git add $f`)  | Runs, with a nudge | Refused; the message says to use Bash syntax                                                                   | As B for a deny anchor                 |
-| Unparseable zsh-only input that names no anchor                          | Runs               | Runs                                                                                                           | Runs                                   |
-
-The cost of each, side by side:
-
-- **Failing closed (B, C)** costs ordinary commands the refusals in the table: one extra step for a
-  long inline message or a zsh-only loop that names an anchored program, and a retry after two
-  timeouts in a row. How often agents' commands fail to parse is not measured yet; shadow mode
-  records it, and it should be measured before this decision.
-- **Failing open (A)** costs the guarantee that a deny holds. Each of these runs a command the deny
-  forbids, with only a nudge: `git commit -aaaa…an` with a cluster longer than 4,096 characters;
-  `git commit f1 … f4100 -n`, with `-n` past the last window; `for f (x) git commit -n`, which the
-  Bash parser rejects; and any command evaluated while the machine is loaded enough to time out
-  twice. C keeps that guarantee for hard denies but not for blocks, so the same shapes skip a
-  block's justification.
-
-**Recommendation, written into the contract as the proposed default: B.** The evidence still
-supports it, and changed in its favor: windows remove the many-paths refusal for windowed rules,
-the retry removes single slow runs, and the lexical guard limits unanalyzable refusals to input
-that names a guarded program. What is left costs one rewritten command; failing open would leave
-cheap shapes past every deny. Either answer changes one paragraph in each of the two evaluation
-sections.
+The [failure decision table](../glossary.md#fail-open--fail-closed) specifies failure direction,
+affected rules and messages. The rule format's mapping of all block exits to those outcomes remains
+an open contract question.
 
 ## Which existing hooks this contract can express
 
-| Hook, by what it does                                                                     | Under this contract                                                                                                                                                                           |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Denies skipping git hooks                                                                 | Yes: [`git-no-verify`](examples/git-no-verify/git-no-verify.json).                                                                                                                            |
-| Denies ripgrep's preprocessor and hostname-program flags                                  | Yes: a `deny` anchored on `rg`, testing `args` for the flags and their `=` forms. Its message must not call steering a security boundary.                                                     |
-| Advises before risky cargo commands (publish, install, add, update, bench, nightly)       | Yes: one nudge per command, like [`cargo-publish-check`](examples/cargo-publish-check/cargo-publish-check.json). Several can match one command; all are shown.                                |
-| Blocks `gh api` unless justified                                                          | Yes: [`gh-api-intent`](examples/gh-api-intent/gh-api-intent.json).                                                                                                                            |
-| Denies launching a diff-review tool's interface, or opening a review, which the user owns | Yes when the tool is invoked by name or absolute path. Not when it is invoked through `~` or `$HOME`: see [tilde and `$HOME`](#facts-the-fact-model-does-not-provide-yet).                    |
-| Requires that review-session commands name the repository                                 | Yes: [`hunk-session-repo`](examples/hunk-session-repo/hunk-session-repo.json), with the same `~` caveat.                                                                                      |
-| Picks the review tool's binary by platform, except on another machine                     | The platform is an [environment fact](rule-context.md#environment-facts). "Runs on another machine" is not a fact; see below.                                                                 |
-| Blocks `rm` unless justified, pointing to narrow deletion tools                           | The literal rule, yes, including `rm` in command substitutions; `xargs rm` through a custom wrapper. Classifying targets as build output, workspace or temporary needs path facts; see below. |
-| Redirects agent launches from a generic terminal runner to a dedicated launcher           | Yes, once the runner is a [custom wrapper](rule-context.md#custom-wrappers) (`positionalOperandsBeforeCommand: 1` for its `run` word), so the launched program is the site's `name`.          |
-| Rewrites `gh` to a machine-specific wrapper command                                       | Yes for a single command: a `rewrite` gated on `environment.machineClass`. Not for compound input; see below.                                                                                 |
-| Redirects a raw command to an approved narrow tool that covers it                         | Yes: a rule another tool registers, with `requires` for [readiness](readiness.md) and a `block` with a suggestion. Precedence over a generic block is open; see below.                        |
-| Appends a formatter to JSON-producing commands                                            | No: see decision 1.                                                                                                                                                                           |
-| Denies an agent's committing tool-promotion run, so promotion stays a human act           | Yes: a `deny` its registrant [registers](registration.md), anchored on its command line, testing the verb and the absence of `--dry-run` and `--help`. Where it lives is open; see below.     |
-| Host permission denies for `sudo rm`, `dd`, `mkfs`, `fdisk`, `parted` and the like        | Yes: one `deny` per program, anchored on its name; `sudo` is a wrapper, so `sudo rm` is a site named `rm` with `sudo` in `wrappers`. The host deny stays the stop; the rule adds an exit.     |
-| No hook: a convention against an untagged `git stash` and `git stash pop`                 | Yes: a `block` anchored on `git`, testing `args` for `stash` alone, `push` without `-m`, or `pop`, with an `exits.shape` naming `git stash push -u -m <tag>` and `git stash apply <sha>`.     |
+| Hook, by what it does                                                                     | Under this contract                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Denies skipping git hooks                                                                 | Yes: [`git-no-verify`](examples/git-no-verify/git-no-verify.json).                                                                                                                              |
+| Denies ripgrep's preprocessor and hostname-program flags                                  | Yes: a `deny` anchored on `rg`, testing `args` for the flags and their `=` forms. Its message must not call steering a security boundary.                                                       |
+| Advises before risky cargo commands (publish, install, add, update, bench, nightly)       | Yes: one nudge per command, like [`cargo-publish-check`](examples/cargo-publish-check/cargo-publish-check.json). Several can match one command; see [nudge](../glossary.md#nudge) for delivery. |
+| Blocks `gh api` unless justified                                                          | Yes: [`gh-api-intent`](examples/gh-api-intent/gh-api-intent.json).                                                                                                                              |
+| Denies launching a diff-review tool's interface, or opening a review, which the user owns | Yes when the tool is invoked by name or absolute path. Not when it is invoked through `~` or `$HOME`: see [tilde and `$HOME`](#facts-the-fact-model-does-not-provide-yet).                      |
+| Requires that review-session commands name the repository                                 | Yes: [`hunk-session-repo`](examples/hunk-session-repo/hunk-session-repo.json), with the same `~` caveat.                                                                                        |
+| Picks the review tool's binary by platform, except on another machine                     | The platform is an [environment fact](rule-context.md#environment-facts). "Runs on another machine" is not a fact; see below.                                                                   |
+| Blocks `rm` unless justified, pointing to narrow deletion tools                           | The literal rule, yes, including `rm` in command substitutions; `xargs rm` through a custom wrapper. Classifying targets as build output, workspace or temporary needs path facts; see below.   |
+| Redirects agent launches from a generic terminal runner to a dedicated launcher           | Yes, once the runner is a [custom wrapper](rule-context.md#custom-wrappers) (`positionalOperandsBeforeCommand: 1` for its `run` word), so the launched program is the site's `name`.            |
+| Rewrites `gh` to a machine-specific wrapper command                                       | Yes for a single command: a `rewrite` gated on `environment.machineClass`. Not for compound input; see below.                                                                                   |
+| Redirects a raw command to an approved narrow tool that covers it                         | Yes: a rule another tool registers, with `requires` for [readiness](readiness.md) and a `block` with a suggestion. Precedence over a generic block is open; see below.                          |
+| Appends a formatter to JSON-producing commands                                            | No: see decision 1.                                                                                                                                                                             |
+| Denies an agent's committing tool-promotion run, so promotion stays a human act           | Yes: a `deny` its registrant [registers](registration.md), anchored on its command line, testing the verb and the absence of `--dry-run` and `--help`. Where it lives is open; see below.       |
+| Host permission denies for `sudo rm`, `dd`, `mkfs`, `fdisk`, `parted` and the like        | Yes: one `deny` per program, anchored on its name; `sudo` is a wrapper, so `sudo rm` is a site named `rm` with `sudo` in `wrappers`. The host deny stays the stop; the rule adds an exit.       |
+| No hook: a convention against an untagged `git stash` and `git stash pop`                 | Yes: a `block` anchored on `git`, testing `args` for `stash` alone, `push` without `-m`, or `pop`, with an `exits.shape` naming `git stash push -u -m <tag>` and `git stash apply <sha>`.       |
 
 ## Facts the fact model does not provide yet
 
@@ -232,20 +196,14 @@ Limits of this draft's design that are accepted for now, with what each costs.
   [measurements](appendix-evaluator-measurements.md#iteration-cost), so a pathological input can
   spend most of the [engine budget](evaluation.md#deadline) before any rule runs and leave
   candidates `not-evaluated`. Ordinary contexts copy in about 2 to 3 ms.
-- **The unanalyzable-input guard is lexical.** It finds anchor names that are spelled out. A name
-  produced by a variable, a glob, brace expansion, `eval` or command substitution is not found,
-  the same limit analyzable input has. An anchor mentioned in heredoc text or in quotes is found,
-  and costs one rewritten command.
 - **`git-no-verify` is not prefix-safe.** Its cluster test has an unbounded quantifier, so one word
   longer than 4,096 characters, such as a long inline commit message, leaves the rule unchecked and
   costs one rewritten command under the proposed default. A bounded cluster test would make it
   prefix-safe but miss very long clusters.
 - **The cost estimate is typical-case.** Single runs above the deadline happen (28 ms in the
-  measurements). The one retry absorbs an isolated one; two in a row decline the command under the
-  proposed default.
+  measurements). The one retry absorbs an isolated one; two in a row follow the failure decision table.
 - **The synthetic corpus is finite.** `cel/raises` can't prove that a predicate never raises. An
-  input shape outside the corpus can still make a rule `error` and, under the proposed default,
-  decline the command until the rule is fixed.
+  input shape outside the corpus can still make a rule `error` and, follow the failure decision table until the rule is fixed.
 
 ## Follow-up
 

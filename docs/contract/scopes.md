@@ -31,9 +31,8 @@ Each matched rule contributes one verdict. The verdicts, from most to least rest
 
 The most restrictive verdict among all contributions is the decision's verdict. A nudge never
 overrides a block, and a justified retry of one rule never overrides another rule's block or deny.
-No fallback lowers a contribution's verdict: a rule whose suggestion or replacement can't be
-offered, or that is [unchecked](evaluation.md#unchecked-rules), still contributes at least the
-verdict its action names (under the proposed default for unchecked rules).
+A matched rule retains its verdict when its suggestion or replacement cannot be offered.
+[Unchecked rules](evaluation.md#unchecked-rules) follow the failure decision table.
 
 ## Combining contributions
 
@@ -50,7 +49,7 @@ does not run gains nothing from advice about running it.
   and its replacement can be offered, it is shown. When two or more contribute, every rewrite's
   message is shown and no replacement is offered; the command is still declined. **Proposed
   default.**
-- **`nudge`:** every matching nudge is shown.
+- **`nudge`:** matching nudges provide advice as described in the [glossary](../glossary.md#nudge).
 
 Contributions are shown in a fixed order: by scope (local, project, user), then by rule name.
 

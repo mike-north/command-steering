@@ -319,8 +319,7 @@ cheaper way past a deny rule than satisfying it: that requirement is stated in
 **Proposed default:** the engine keeps one parsed handle per loaded rule, and reuses it for every
 evaluation. A handle is invalidated when its file's device, inode, modification time or size
 changes, and then only if the file's content hash also differs, so an atomic rename that writes the
-same bytes does not reparse. When a changed file fails to load, the rule it held contributes nothing
-and every other rule's handle stays as it was.
+same bytes does not reparse. When a changed rule set fails to load, the [failure decision table](../glossary.md#fail-open--fail-closed) applies.
 
 ## Shipping celscript
 

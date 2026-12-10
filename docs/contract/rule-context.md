@@ -183,9 +183,8 @@ named `constructor`, cel-js raises an error where the CEL specification gives an
 command could choose a map's keys, adding one such key would make every rule that reads the map
 raise an error.
 
-This applies the contract's [requirement](evaluation.md#unchecked-rules) that an input being too
-large, too complex or malformed is never a cheaper way past a deny rule than satisfying it. Here
-the contract meets it in four ways:
+The [failure behavior](evaluation.md#unchecked-rules) for an unchecked rule applies here.
+The context and evaluator address the issue in four ways:
 
 - the context's shape above leaves the command no keys to choose;
 - a rule that raises an error is [unchecked](evaluation.md#unchecked-rules), not silently dropped;

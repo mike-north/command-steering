@@ -24,9 +24,8 @@ then any section a default below points to.
 - **Rules are registered as files and checked by `validate`.** A registrant writes one JSON
   [rule file](rule-file.md) per rule into a scope's directory. The engine loads exactly what
   [`validate`](registration.md#the-validate-command) accepts and refuses the rest, with a reason.
-- **Readiness is checked within a bounded window.** A rule that points to a tool applies only while
-  that tool is the file its registrant vouched for, checked by hash within a
-  [freshness window](readiness.md#the-freshness-check).
+- **Tool readiness is unresolved.** The proposed [file checks](readiness.md) conflict with the
+  ecosystem ownership boundary and require a decision.
 - **Decisions are recorded as JSON Lines, redacted by default.** Each decision is one
   [record](decision-records.md) line, holding the command's shape and a keyed digest rather than
   its text unless full text is turned on.
@@ -54,8 +53,8 @@ then any section a default below points to.
   and [the synthetic corpus](registration.md#synthetic-corpus).
 - Evaluation: [candidate selection over the whole wrapper chain](evaluation.md#pipeline),
   [justification](evaluation.md#justification), [suggestions and rewrites](evaluation.md#suggestions-and-rewrites),
-  [unchecked rules failing closed, and their messages](evaluation.md#unchecked-rules),
-  [unanalyzable input and its lexical guard](evaluation.md#unanalyzable-input), and
+  [unchecked rules](evaluation.md#unchecked-rules),
+  [unanalyzable input](evaluation.md#unanalyzable-input), and
   [the deadline](evaluation.md#deadline).
 - Readiness: [the freshness check](readiness.md#the-freshness-check) and
   [no message when a rule is not ready](readiness.md#rendering-when-a-rule-is-not-ready).
@@ -65,10 +64,7 @@ then any section a default below points to.
 - Scope of the contract: [parsed facts only, no allowlists, and steering owning redirects](#scope).
 
 **Decisions left to the maintainer** are listed in
-[open questions](open-questions.md#decisions-for-the-maintainer), each with options and a
-recommendation. The one that most changes behavior is
-[evaluation failure](open-questions.md#evaluation-failure): whether a deny that couldn't be checked
-still applies.
+[open questions](open-questions.md#decisions-for-the-maintainer), with options and recommendations.
 
 ## Conventions
 
