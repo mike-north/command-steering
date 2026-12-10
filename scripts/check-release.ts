@@ -9,9 +9,11 @@ import nodePath, { join, relative, sep } from "node:path";
 
 import { assembleReleasePlan } from "@changesets/assemble-release-plan";
 import { readConfig } from "@changesets/config";
+import { parseChangesetFile } from "@changesets/parse";
 import { readPreState } from "@changesets/pre";
 import { readChangesets } from "@changesets/read";
 import { getPackages } from "@manypkg/get-packages";
+import { parse as parseYaml, parseDocument } from "yaml";
 
 /** A shared diagnostic makes policy failures actionable in CI and local runs. */
 const policy =
@@ -61,7 +63,7 @@ async function looksLikeChangeset(path: string): Promise<boolean> {
  * `.changeset/`, or in `.changeset/pre/`, where `changeset version` moves consumed changesets
  * in prerelease mode. Documentation the planner skips may sit anywhere, but a file that opens
  * with changeset frontmatter in a place or under a name the planner skips fails, so it cannot
- * be dropped silently. Every changeset the planner reads must have ordinary mapping frontmatter.
+ * be dropped silently. Every changeset the planner reads must be valid and avoid major bumps.
  */
 async function checkChangesets(root: string): Promise<void> {
   const directory = join(root, ".changeset");
@@ -118,26 +120,43 @@ async function checkChangesets(root: string): Promise<void> {
   }
 }
 
-/** Validate one changeset the planner reads: mapping frontmatter with no major bump. */
+/** Apply the 0.x policy to the same parsed releases that the planner reads. */
 async function checkChangeset(path: string): Promise<void> {
-  const text = (await readFile(path, "utf8")).replaceAll("\r\n", "\n");
-  const frontmatter = /^---\n([\s\S]*?)^---\s*$/m.exec(text);
-  if (frontmatter?.index !== 0 || frontmatter[1] === undefined) {
-    throw new Error(`Invalid changeset frontmatter: ${path}`);
+  const text = await readFile(path, "utf8");
+  let parsed: ReturnType<typeof parseChangesetFile>;
+  try {
+    parsed = parseChangesetFile(text);
+  } catch (error) {
+    throw new Error(`Invalid changeset at ${path}: ${String(error)}`, {
+      cause: error,
+    });
   }
-  for (const line of frontmatter[1].split("\n")) {
-    if (/^\s*(?:#.*)?$/.test(line)) {
-      continue;
+  // Mirror the parser's fence boundaries, but require its opening fence at the start.
+  const frontmatter = /^\s*---([^]*?)\r?\n\s*---(\s*(?:\n|$)[^]*)/.exec(text);
+  if (frontmatter?.[1] === undefined) {
+    throw new Error(`Changeset must open with frontmatter: ${path}`);
+  }
+  // Changesets treats falsy YAML scalars as no releases; only empty YAML is safe.
+  if (parsed.releases.length === 0) {
+    const value: unknown = parseYaml(frontmatter[1]);
+    // The loader returns null for both an absent document and an explicit null scalar.
+    const emptyDocument =
+      value === undefined ||
+      (value === null && parseDocument(frontmatter[1]).contents === null);
+    if (
+      !emptyDocument &&
+      !(
+        isRecord(value) &&
+        Object.getPrototypeOf(value) === Object.prototype &&
+        Object.keys(value).length === 0
+      )
+    ) {
+      throw new Error(`Empty changeset has nonempty frontmatter: ${path}`);
     }
-    const declaration =
-      /^\s*(?:"[^"\n]+"|'[^'\n]+'|[^\s:'"#][^:\n]*):\s*(?:"(major|minor|patch)"|'(major|minor|patch)'|(major|minor|patch))\s*(?:#.*)?$/.exec(
-        line,
-      );
-    if (!declaration) {
-      throw new Error(`Unrecognized changeset declaration in ${path}: ${line}`);
-    }
-    if (declaration.slice(1).includes("major")) {
-      throw new Error(`Major changeset is forbidden: ${path}: ${line}`);
+  }
+  for (const release of parsed.releases) {
+    if (release.type === "major") {
+      throw new Error(`Major changeset is forbidden: ${path}: ${release.name}`);
     }
   }
 }

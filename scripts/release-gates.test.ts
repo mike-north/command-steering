@@ -18,6 +18,8 @@ import { dirname, join, posix, resolve, win32 } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readChangesets } from "@changesets/read";
+
 import { isPackageManifest } from "./check-release.ts";
 
 /** Every failure must explain the 0.x rule and the absence of a bypass. */
@@ -133,6 +135,155 @@ function check(root: string, mode: string, fails: boolean): string {
 await test("G1 rejects a major changeset", async () => {
   await fixture("0.2.0", "major", (root) => {
     check(root, "changesets", true);
+  });
+});
+
+await test("G1 accepts none bumps accepted by Changesets", async () => {
+  for (const bump of ["none", '"none"', "'none'"]) {
+    await fixture("0.2.0", bump, async (root) => {
+      const parsed = await readChangesets(root);
+      assert.deepEqual(parsed[0]?.releases, [
+        { name: "example", type: "none" },
+      ]);
+      check(root, "changesets", false);
+      changeset(root, ["version"]);
+    });
+  }
+});
+
+for (const [description, content] of [
+  ["a false scalar as empty frontmatter", "---\nfalse\n---\nFix.\n"],
+  ["an explicit null scalar", "---\nnull\n---\nFix.\n"],
+  ["a tilde null scalar", "---\n~\n---\nFix.\n"],
+  ["a tagged null scalar", "---\n!!null null\n---\nFix.\n"],
+  [
+    "a fence embedded in preceding prose",
+    'Release note ---\n---\n"example": patch\n---\nFix.\n',
+  ],
+] as const) {
+  await test(`G1 rejects ${description} that Changesets silently consumes`, async () => {
+    await fixture("0.2.0", undefined, async (root) => {
+      const path = join(root, ".changeset/change.md");
+      await writeFile(path, content);
+      const parsed = await readChangesets(root);
+      assert.deepEqual(parsed[0]?.releases, []);
+      assert.ok(check(root, "changesets", true).includes(path));
+      changeset(root, ["version"]);
+      await assert.rejects(readFile(path));
+      const manifest: unknown = JSON.parse(
+        await readFile(join(root, "packages/example/package.json"), "utf8"),
+      );
+      assert.ok(isRecord(manifest));
+      assert.equal(manifest.version, "0.2.0");
+    });
+  });
+}
+
+await test("G1 accepts an explicit empty changeset", async () => {
+  for (const content of [
+    "---\n---\nNote.\n",
+    "\uFEFF--- \r\n # No releases\r\n \r\n---\r\nNote.\r\n",
+  ]) {
+    await fixture("0.2.0", undefined, async (root) => {
+      await writeFile(join(root, ".changeset/change.md"), content);
+      const parsed = await readChangesets(root);
+      assert.deepEqual(parsed[0]?.releases, []);
+      check(root, "changesets", false);
+      changeset(root, ["version"]);
+    });
+  }
+});
+
+for (const [description, content] of [
+  ["CRLF comment-only frontmatter", "---\r\n# a\r\n# b\r\n---\r\nNote.\r\n"],
+  ["an empty YAML mapping", "---\n{} # No releases\n---\nNote.\n"],
+] as const) {
+  await test(`G1 accepts ${description} with optional leading BOM and whitespace`, async () => {
+    for (const prefix of ["", "\uFEFF \r\n  "]) {
+      await fixture("0.2.0", undefined, async (root) => {
+        await writeFile(join(root, ".changeset/change.md"), prefix + content);
+        const parsed = await readChangesets(root);
+        assert.deepEqual(parsed[0]?.releases, []);
+        check(root, "changesets", false);
+        changeset(root, ["version"]);
+      });
+    }
+  });
+}
+
+await test("G1 and the Changesets parser resolve the same YAML loader", async () => {
+  const parserOrigin = fileURLToPath(import.meta.resolve("@changesets/parse"));
+  const fromParser = createRequire(parserOrigin);
+  assert.equal(
+    await realpath(fromParser.resolve("yaml")),
+    await realpath(fileURLToPath(import.meta.resolve("yaml"))),
+  );
+});
+
+for (const [description, content] of [
+  ["an unspaced comment", '---\n"example": none#note\n---\nFix.\n'],
+  [
+    "duplicate package keys",
+    '---\n"example": patch\n"example": none\n---\nFix.\n',
+  ],
+  ["a whitespace-only package name", '\uFEFF---\n"   ": patch\n---\nFix.\n'],
+] as const) {
+  await test(`G1 rejects ${description} when the Changesets reader rejects it`, async () => {
+    await fixture("0.2.0", undefined, async (root) => {
+      const path = join(root, ".changeset/change.md");
+      await writeFile(path, content);
+      await assert.rejects(readChangesets(root));
+      assert.ok(check(root, "changesets", true).includes(path));
+    });
+  });
+}
+
+await test("G1 accepts a BOM changeset with a spaced fence and CRLF", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    await writeFile(
+      join(root, ".changeset/change.md"),
+      '\uFEFF--- \r\n"example": patch\r\n---\r\nFix.\r\n',
+    );
+    const parsed = await readChangesets(root);
+    assert.deepEqual(parsed[0]?.releases, [{ name: "example", type: "patch" }]);
+    check(root, "changesets", false);
+    changeset(root, ["version"]);
+    const manifest: unknown = JSON.parse(
+      await readFile(join(root, "packages/example/package.json"), "utf8"),
+    );
+    assert.ok(isRecord(manifest));
+    assert.equal(manifest.version, "0.2.1");
+  });
+});
+
+await test("G1 accepts a BOM changeset that Changesets versions as a patch", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    await writeFile(
+      join(root, ".changeset/change.md"),
+      '\uFEFF---\n"example": patch\n---\nFix.\n',
+    );
+    check(root, "changesets", false);
+    changeset(root, ["version"]);
+    const manifest: unknown = JSON.parse(
+      await readFile(join(root, "packages/example/package.json"), "utf8"),
+    );
+    assert.ok(isRecord(manifest));
+    assert.equal(manifest.version, "0.2.1");
+  });
+});
+
+await test("G1 rejects a major bump in a BOM changeset", async () => {
+  await fixture("0.2.0", undefined, async (root) => {
+    await writeFile(
+      join(root, ".changeset/change.md"),
+      '\uFEFF---\n"example": major\n---\nChange.\n',
+    );
+    const parsed = await readChangesets(root);
+    assert.deepEqual(parsed[0]?.releases, [{ name: "example", type: "major" }]);
+    assert.match(
+      check(root, "changesets", true),
+      /Major changeset is forbidden/,
+    );
   });
 });
 
