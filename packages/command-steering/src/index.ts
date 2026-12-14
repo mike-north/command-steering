@@ -1,4 +1,5 @@
 /** Build bounded rule contexts from shell analysis facts. */
+import { toUSVString } from "node:util";
 import { LangBash, ShAstError, parseSync } from "sh-ast";
 import {
   DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
@@ -148,6 +149,11 @@ export type BuildResult =
     }
   | { readonly status: "unanalyzable"; readonly error: Error };
 
+/** A host string with unpaired surrogates cannot be exposed as a Unicode scalar value. */
+function scalar<T extends string>(value: T | null): T | null {
+  return value === null || toUSVString(value) !== value ? null : value;
+}
+
 /** Long text is cut without splitting a UTF-16 surrogate pair. */
 function prefix(text: string): string {
   if (text.length <= 4096) return text;
@@ -276,23 +282,15 @@ export function buildRuleContexts(
         throw new RangeError("Window must be an integer from 0 to 31");
     }
   }
-  const interpreters = new Set(
-    DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.flatMap((spec) => spec.names),
-  );
   const defaults = new Set([
     ...DEFAULT_TRANSPARENT_WRAPPERS.flatMap((spec) => spec.names),
-    ...interpreters,
+    ...DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.flatMap((spec) => spec.names),
   ]);
   for (const wrapper of options.wrappers ?? []) {
     validateWrapper(wrapper);
     for (const name of wrapper.names) {
-      const pathAlias =
-        name.startsWith("/") &&
-        defaults.has(name.slice(name.lastIndexOf("/") + 1));
-      const interpreterAlias = interpreters.has(
-        name.slice(name.lastIndexOf("/") + 1),
-      );
-      if (defaults.has(name) || pathAlias || interpreterAlias)
+      const basename = name.slice(name.lastIndexOf("/") + 1);
+      if (defaults.has(name) || defaults.has(basename))
         throw new Error(`Custom wrapper names a default: ${name}`);
     }
   }
@@ -335,11 +333,11 @@ export function buildRuleContexts(
         site: item.site,
         commands,
         uncertainties,
-        cwd: options.cwd,
+        cwd: scalar(options.cwd),
         environment: {
-          platform: options.environment.platform,
-          machineClass: options.environment.machineClass,
-          worktreeRoot: options.environment.worktreeRoot,
+          platform: scalar(options.environment.platform),
+          machineClass: scalar(options.environment.machineClass),
+          worktreeRoot: scalar(options.environment.worktreeRoot),
         },
         truncated,
       })),

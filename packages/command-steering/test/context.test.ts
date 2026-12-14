@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import schema from "../../../docs/contract/schemas/rule-context.v1.schema.json" with { type: "json" };
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { LangError } from "sh-ast";
+import {
+  DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
+  DEFAULT_TRANSPARENT_WRAPPERS,
+} from "sh-analysis";
 import { buildRuleContexts } from "../dist/index.js";
 import type { BuildOptions, Context } from "../dist/index.js";
 
@@ -102,12 +106,30 @@ await test("custom wrappers cannot replace interpreter or wrapper defaults", () 
     reason: "embedded-command",
   });
   assert.equal(embedded.name, null);
+  const defaults = [
+    ...DEFAULT_TRANSPARENT_WRAPPERS,
+    ...DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
+  ].flatMap((entry) => entry.names);
+  for (const name of defaults.flatMap((entry) => [
+    entry,
+    `/bin/${entry}`,
+    `./${entry}`,
+    `../bin/${entry}`,
+  ])) {
+    assert.throws(
+      () => contexts("", { wrappers: [{ names: [name] }] }),
+      /default/,
+    );
+  }
   for (const name of [
     "bash",
     "/bin/bash",
     "./bash",
     "/bin/command",
     "/usr/bin/env",
+    "./env",
+    "../bin/sudo",
+    "bin/command",
   ]) {
     assert.throws(
       () =>
@@ -115,6 +137,69 @@ await test("custom wrappers cannot replace interpreter or wrapper defaults", () 
       /default/,
     );
   }
+});
+
+await test("reserved names use exact slash-delimited basenames", () => {
+  const valid = [{ names: ["Env", "./custom-env", "bin\\env", "env/"] }];
+  assert.equal(first("echo", { wrappers: valid }).site.name, "echo");
+});
+
+await test("unknown and malformed host facts are represented as null", () => {
+  const unknown = first("echo", {
+    cwd: null,
+    environment: { platform: null, machineClass: null, worktreeRoot: null },
+  });
+  assert.equal(unknown.cwd, null);
+  assert.deepEqual(unknown.environment, {
+    platform: null,
+    machineClass: null,
+    worktreeRoot: null,
+  });
+  const invalid = first("echo", {
+    cwd: "/work/\ud800",
+    environment: {
+      platform: "linux",
+      machineClass: "work\udfff",
+      worktreeRoot: "/work/\ud800",
+    },
+  });
+  assert.equal(invalid.cwd, null);
+  assert.deepEqual(invalid.environment, {
+    platform: "linux",
+    machineClass: null,
+    worktreeRoot: null,
+  });
+  const partial = first("echo", {
+    cwd: "/work",
+    environment: {
+      platform: "linux",
+      machineClass: "bad\ud800",
+      worktreeRoot: "/work",
+    },
+  });
+  assert.equal(partial.cwd, "/work");
+  assert.deepEqual(partial.environment, {
+    platform: "linux",
+    machineClass: null,
+    worktreeRoot: "/work",
+  });
+  const valid = first("echo", {
+    cwd: "/work/😀",
+    environment: {
+      platform: "darwin",
+      machineClass: "work😀",
+      worktreeRoot: "/work/😀",
+    },
+  });
+  assert.equal(valid.cwd, "/work/😀");
+  assert.deepEqual(valid.environment, {
+    platform: "darwin",
+    machineClass: "work😀",
+    worktreeRoot: "/work/😀",
+  });
+  const validate = new Ajv2020().compile(schema);
+  for (const context of [unknown, invalid, partial, valid])
+    assert.equal(validate(context), true, JSON.stringify(validate.errors));
 });
 
 await test("custom wrappers accept only contract data", () => {
