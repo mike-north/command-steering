@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import schema from "../../../docs/contract/schemas/rule-context.v1.schema.json" with { type: "json" };
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { LangError } from "sh-ast";
 import { buildRuleContexts } from "../dist/index.js";
 import type { BuildOptions, Context } from "../dist/index.js";
 
@@ -94,6 +95,90 @@ await test("custom wrappers follow defaults and default names are refused", () =
   );
 });
 
+await test("custom wrappers cannot replace interpreter or wrapper defaults", () => {
+  const embedded = first("bash -c 'printf hello'").site;
+  assert.deepEqual(embedded.effective, {
+    static: false,
+    reason: "embedded-command",
+  });
+  assert.equal(embedded.name, null);
+  for (const name of [
+    "bash",
+    "/bin/bash",
+    "./bash",
+    "/bin/command",
+    "/usr/bin/env",
+  ]) {
+    assert.throws(
+      () =>
+        contexts("echo", { wrappers: [{ names: [name], noArgFlags: ["-c"] }] }),
+      /default/,
+    );
+  }
+});
+
+await test("custom wrappers accept only contract data", () => {
+  const pattern = { names: ["custom"], noArgFlagPattern: /.*/ };
+  const builtin = { names: ["custom"], shellBuiltin: true };
+  const extra = { names: ["custom"], loneDashEndsOptions: true };
+  class InheritedWrapper {
+    readonly names = ["custom"];
+    get shellBuiltin(): boolean {
+      return this.names.length > 0;
+    }
+  }
+  for (const wrapper of [pattern, builtin, extra, new InheritedWrapper()]) {
+    assert.throws(
+      // @ts-expect-error These invalid fields must also be refused at runtime.
+      () => contexts("echo", { wrappers: [wrapper] }),
+      /custom wrapper/,
+    );
+  }
+  assert.throws(
+    () => contexts("", { wrappers: [{ names: [] }] }),
+    /custom wrapper/,
+  );
+  assert.throws(
+    () => contexts("", { wrappers: [{ names: ["custom", "custom"] }] }),
+    /custom wrapper/,
+  );
+  assert.throws(
+    () =>
+      contexts("", {
+        wrappers: [{ names: ["custom"], positionalOperandsBeforeCommand: 17 }],
+      }),
+    /custom wrapper/,
+  );
+});
+
+await test("the full wrapper chain remains available for candidate selection", () => {
+  const result = buildRuleContexts(`${"sudo ".repeat(9)}git status`, options);
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.wrapperChains, [
+    Array.from({ length: 9 }, () => "sudo"),
+  ]);
+  const context = result.contexts[0];
+  assert.ok(context);
+  assert.equal(context.site.wrappers.length, 8);
+  assert.equal(context.site.truncated, true);
+  const path = `/${"x".repeat(4100)}/sudo`;
+  const long = buildRuleContexts(`${path} git`, options);
+  assert.equal(long.status, "ok");
+  assert.deepEqual(long.wrapperChains, [[path]]);
+});
+
+await test("arithmetic and nested command substitutions are analyzable", () => {
+  const arithmetic = first("echo $((1+2))").site;
+  assert.equal(arithmetic.name, "echo");
+  assert.deepEqual(arithmetic.args, [{ static: false, reason: "expansion" }]);
+  const nested = contexts('printf "$(echo hi > file)"');
+  assert.deepEqual(
+    nested.map((context) => context.site.name),
+    ["printf", "echo"],
+  );
+  assert.deepEqual(nested[1]?.site.context, [{ kind: "cmdSubst" }]);
+});
+
 await test("the final wrapper in the chain remains effective", () => {
   const site = first("command -v printf").site;
   assert.deepEqual(site.effective, s("command"));
@@ -168,10 +253,8 @@ await test("long words cut at a code point boundary and full names use the uncut
   assert.equal(first("a".repeat(256)).site.truncated, true);
   assert.equal(first("😀".repeat(255)).site.name, "😀".repeat(255));
   assert.equal(first("😀".repeat(256)).site.name, null);
-  const wrapperName = `/${"w".repeat(4100)}`;
-  const wrapped = first(`${wrapperName} cmd`, {
-    wrappers: [{ names: [wrapperName] }],
-  }).site;
+  const wrapperName = `/${"w".repeat(4100)}/sudo`;
+  const wrapped = first(`${wrapperName} cmd`).site;
   assert.equal(wrapped.wrappers[0]?.length, 4096);
   assert.equal(wrapped.truncated, true);
   const functionName = `f${"x".repeat(4100)}`;
@@ -186,20 +269,28 @@ await test("parse failures produce no context", () => {
   const result = buildRuleContexts("echo '", options);
   assert.equal(result.status, "unanalyzable");
   assert.equal("contexts" in result, false);
+  const dialect = buildRuleContexts("print -l ${(@f)lines}", options);
+  assert.equal(dialect.status, "unanalyzable");
+  assert.ok(dialect.error instanceof LangError);
+  assert.equal("contexts" in dialect, false);
 });
 
 await test("built contexts satisfy the v1 schema", () => {
   const ajv = new Ajv2020();
   const validate = ajv.compile(schema);
+  const environment = { ...options.environment, extra: "not a context fact" };
   for (const command of [
+    "echo $((1+2))",
+    'printf "$(echo hi > file)"',
     "sudo -u deploy gh api user",
     "printf '%s\\n' 'sudo rm -rf /'",
     "/usr/bin/git",
     "command -v printf",
     "setup() { echo $x; }",
   ]) {
-    for (const context of contexts(command)) {
+    for (const context of contexts(command, { environment })) {
       assert.equal(validate(context), true, JSON.stringify(validate.errors));
+      assert.deepEqual(context.environment, options.environment);
     }
   }
 });

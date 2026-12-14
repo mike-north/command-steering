@@ -25,6 +25,7 @@ export interface BuildOptions {
 export type BuildResult = {
     readonly status: "ok";
     readonly contexts: readonly Context[];
+    readonly wrapperChains: readonly (readonly string[])[];
 } | {
     readonly status: "unanalyzable";
     readonly error: Error;
@@ -105,7 +106,11 @@ export interface Context {
 }
 
 // @public
-export type CustomWrapper = Pick<WrapperSpec, "names" | "argFlags" | "noArgFlags" | "stopsChainFlags" | "unresolvableFlags" | "positionalOperandsBeforeCommand" | "assignmentOperands">;
+export type CustomWrapper = Pick<WrapperSpec, "names" | "argFlags" | "noArgFlags" | "stopsChainFlags" | "unresolvableFlags" | "positionalOperandsBeforeCommand" | "assignmentOperands"> & {
+    readonly shellBuiltin?: never;
+    readonly noArgFlagPattern?: never;
+    readonly loneDashEndsOptions?: never;
+};
 
 // @public
 export type Effective = {

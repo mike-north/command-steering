@@ -1,11 +1,5 @@
 /** Build bounded rule contexts from shell analysis facts. */
-import {
-  InputError,
-  LangBash,
-  ParseError,
-  ShParseMaxDepthError,
-  parseSync,
-} from "sh-ast";
+import { LangBash, ShAstError, parseSync } from "sh-ast";
 import {
   DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
   DEFAULT_TRANSPARENT_WRAPPERS,
@@ -48,7 +42,90 @@ export type CustomWrapper = Pick<
   | "unresolvableFlags"
   | "positionalOperandsBeforeCommand"
   | "assignmentOperands"
->;
+> & {
+  readonly shellBuiltin?: never;
+  readonly noArgFlagPattern?: never;
+  readonly loneDashEndsOptions?: never;
+};
+
+/** Validate the data-only wrapper shape before passing it to sh-analysis. */
+function validateWrapper(value: unknown): asserts value is CustomWrapper {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new TypeError("Invalid custom wrapper");
+  const fields = new Set([
+    "names",
+    "argFlags",
+    "noArgFlags",
+    "stopsChainFlags",
+    "unresolvableFlags",
+    "positionalOperandsBeforeCommand",
+    "assignmentOperands",
+  ]);
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null)
+    throw new TypeError("Invalid custom wrapper prototype");
+  if (
+    Reflect.ownKeys(value).some(
+      (key) => typeof key !== "string" || !fields.has(key),
+    )
+  )
+    throw new TypeError("Unknown custom wrapper field");
+  if (!Object.hasOwn(value, "names"))
+    throw new TypeError("Invalid custom wrapper names");
+  for (const key of [
+    "names",
+    "argFlags",
+    "noArgFlags",
+    "stopsChainFlags",
+    "unresolvableFlags",
+  ]) {
+    const field: unknown = Reflect.get(value, key);
+    if (field === undefined && key !== "names" && !Object.hasOwn(value, key))
+      continue;
+    if (
+      !Array.isArray(field) ||
+      field.length > 64 ||
+      (key === "names" && field.length === 0)
+    )
+      throw new TypeError(`Invalid custom wrapper ${key}`);
+    const seen = new Set<string>();
+    for (const item of field as unknown[]) {
+      if (
+        typeof item !== "string" ||
+        item.length === 0 ||
+        Array.from(item).length > 255 ||
+        /[\s\u0000]/u.test(item) ||
+        seen.has(item)
+      )
+        throw new TypeError(`Invalid custom wrapper ${key}`);
+      seen.add(item);
+    }
+  }
+  if (Object.hasOwn(value, "positionalOperandsBeforeCommand")) {
+    const count: unknown = Reflect.get(
+      value,
+      "positionalOperandsBeforeCommand",
+    );
+    if (
+      typeof count !== "number" ||
+      !Number.isInteger(count) ||
+      count < 0 ||
+      count > 16
+    )
+      throw new TypeError(
+        "Invalid custom wrapper positionalOperandsBeforeCommand",
+      );
+  }
+  if (Object.hasOwn(value, "assignmentOperands")) {
+    const assignment: unknown = Reflect.get(value, "assignmentOperands");
+    if (
+      assignment !== "shell-identifier" &&
+      assignment !== "env" &&
+      assignment !== "sudo"
+    )
+      throw new TypeError("Invalid custom wrapper assignmentOperands");
+  }
+}
 
 /** Environment and predicate properties supplied by the caller. @public */
 export interface BuildOptions {
@@ -63,7 +140,12 @@ export interface BuildOptions {
 
 /** The contexts for all sites, or an analysis failure with no contexts. @public */
 export type BuildResult =
-  | { readonly status: "ok"; readonly contexts: readonly Context[] }
+  | {
+      readonly status: "ok";
+      readonly contexts: readonly Context[];
+      /** Full wrapper words, aligned by site index and excluded from predicate contexts. */
+      readonly wrapperChains: readonly (readonly string[])[];
+    }
   | { readonly status: "unanalyzable"; readonly error: Error };
 
 /** Long text is cut without splitting a UTF-16 surrogate pair. */
@@ -120,7 +202,7 @@ function project(
   index: number,
   options: BuildOptions,
   wrappers: readonly WrapperSpec[],
-): CommandSite {
+): { readonly site: CommandSite; readonly wrapperChain: readonly string[] } {
   const resolution = resolveArgv0(site, {
     transparentWrappers: wrappers,
     embeddedCommandInterpreters: DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
@@ -156,24 +238,30 @@ function project(
     : [];
   const chain = resolution.chain.slice(0, -1);
   if (chain.length > 8) cut.value = true;
-  const projectedWrappers = chain.slice(0, 8).map((item) => {
+  const wrapperChain = chain.map((item) => {
     if (!item.static) throw new Error("A wrapper is not static");
-    if (item.text.length > 4096) cut.value = true;
-    return prefix(item.text);
+    return item.text;
+  });
+  const projectedWrappers = wrapperChain.slice(0, 8).map((text) => {
+    if (text.length > 4096) cut.value = true;
+    return prefix(text);
   });
   const context = constructs(site.context, cut);
   const effective = word(fullEffective, options.prefixSafe === true, cut);
   if (name !== null && Array.from(name).length > 255) cut.value = true;
   return {
-    index,
-    effective,
-    name: name !== null && Array.from(name).length <= 255 ? name : null,
-    wrappers: projectedWrappers,
-    args,
-    argv,
-    assignments: resolution.assignmentsSkipped,
-    context,
-    truncated: cut.value,
+    wrapperChain,
+    site: {
+      index,
+      effective,
+      name: name !== null && Array.from(name).length <= 255 ? name : null,
+      wrappers: projectedWrappers,
+      args,
+      argv,
+      assignments: resolution.assignmentsSkipped,
+      context,
+      truncated: cut.value,
+    },
   };
 }
 
@@ -188,20 +276,23 @@ export function buildRuleContexts(
         throw new RangeError("Window must be an integer from 0 to 31");
     }
   }
-  const defaults = new Set(
-    DEFAULT_TRANSPARENT_WRAPPERS.flatMap((spec) => spec.names),
+  const interpreters = new Set(
+    DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.flatMap((spec) => spec.names),
   );
-  const executableDefaults = new Set(
-    DEFAULT_TRANSPARENT_WRAPPERS.filter((spec) => !spec.shellBuiltin).flatMap(
-      (spec) => spec.names,
-    ),
-  );
+  const defaults = new Set([
+    ...DEFAULT_TRANSPARENT_WRAPPERS.flatMap((spec) => spec.names),
+    ...interpreters,
+  ]);
   for (const wrapper of options.wrappers ?? []) {
+    validateWrapper(wrapper);
     for (const name of wrapper.names) {
       const pathAlias =
         name.startsWith("/") &&
-        executableDefaults.has(name.slice(name.lastIndexOf("/") + 1));
-      if (defaults.has(name) || pathAlias)
+        defaults.has(name.slice(name.lastIndexOf("/") + 1));
+      const interpreterAlias = interpreters.has(
+        name.slice(name.lastIndexOf("/") + 1),
+      );
+      if (defaults.has(name) || pathAlias || interpreterAlias)
         throw new Error(`Custom wrapper names a default: ${name}`);
     }
   }
@@ -209,18 +300,24 @@ export function buildRuleContexts(
     ...DEFAULT_TRANSPARENT_WRAPPERS,
     ...(options.wrappers ?? []),
   ];
+  let tree: ReturnType<typeof parseSync>;
   try {
-    const tree = parseSync(command, { Variant: LangBash, KeepComments: true });
+    tree = parseSync(command, { Variant: LangBash, KeepComments: true });
+  } catch (error: unknown) {
+    if (error instanceof ShAstError) return { status: "unanalyzable", error };
+    throw error;
+  }
+  try {
     const inventory = enumerateCommands(tree);
     const sites = inventory.commands.map((site, index) =>
       project(site, index, options, wrappers),
     );
     const commands =
       options.window === undefined
-        ? sites.slice(0, 64)
+        ? sites.slice(0, 64).map((item) => item.site)
         : inventory.commands.slice(0, 64).map((site, index) => {
             const { window: _window, ...ordinary } = options;
-            return project(site, index, ordinary, wrappers);
+            return project(site, index, ordinary, wrappers).site;
           });
     const uncertaintyCut = { value: false };
     const uncertainties = inventory.uncertainties.slice(0, 16).map((item) => ({
@@ -233,20 +330,23 @@ export function buildRuleContexts(
       uncertaintyCut.value;
     return {
       status: "ok",
-      contexts: sites.map((site) => ({
-        site,
+      wrapperChains: sites.map((item) => item.wrapperChain),
+      contexts: sites.map((item) => ({
+        site: item.site,
         commands,
         uncertainties,
         cwd: options.cwd,
-        environment: options.environment,
+        environment: {
+          platform: options.environment.platform,
+          machineClass: options.environment.machineClass,
+          worktreeRoot: options.environment.worktreeRoot,
+        },
         truncated,
       })),
     };
   } catch (error: unknown) {
     if (
-      error instanceof InputError ||
-      error instanceof ParseError ||
-      error instanceof ShParseMaxDepthError ||
+      error instanceof ShAstError ||
       error instanceof ShAnalyzeMaxDepthError ||
       error instanceof ShAnalyzeResourceError
     )

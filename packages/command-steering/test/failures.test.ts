@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import schema from "../../../docs/contract/schemas/rule-context.v1.schema.json" with { type: "json" };
 import { Ajv2020 } from "ajv/dist/2020.js";
 import * as analysis from "sh-analysis";
+import { InputError } from "sh-ast";
 import type { BuildOptions } from "../dist/index.js";
 
 const options: BuildOptions = {
@@ -12,6 +13,7 @@ const options: BuildOptions = {
 
 await test("analysis refusals produce no context", async (t) => {
   const failures = [
+    new InputError("Invalid syntax node"),
     new analysis.ShAnalyzeMaxDepthError(100),
     new analysis.ShAnalyzeResourceError(
       "brace-observation-copy",

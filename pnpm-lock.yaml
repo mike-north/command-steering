@@ -78,12 +78,15 @@ importers:
         specifier: 0.5.0
         version: 0.5.0
       sh-ast:
-        specifier: 0.17.0
-        version: 0.17.0
+        specifier: ^0.14.0
+        version: 0.14.0
     devDependencies:
       ajv:
         specifier: 8.17.1
         version: 8.17.1
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
 packages:
 
@@ -1079,10 +1082,6 @@ packages:
 
   sh-ast@0.14.0:
     resolution: {integrity: sha512-ItcaFPOhlz9cR6pVmImlaQ52K5LYGhSr+/2OahzpJnEO7yRLY3tpU9ByjHGByqr1TCRc+Gpi4GwSE0K6mpmxhw==}
-    engines: {node: ^22.14.0 || >=24}
-
-  sh-ast@0.17.0:
-    resolution: {integrity: sha512-9DGtw6trys+2etkJvH8hg3yEc19aC9kzSJi2fYDKjQhG2gKYfA4CKO7thHpuCNYhbSeDYpqGb/Z8oCvJOdwhvA==}
     engines: {node: ^22.14.0 || >=24}
 
   shebang-command@2.0.0:
@@ -2284,8 +2283,6 @@ snapshots:
       sh-ast: 0.14.0
 
   sh-ast@0.14.0: {}
-
-  sh-ast@0.17.0: {}
 
   shebang-command@2.0.0:
     dependencies:
