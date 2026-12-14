@@ -72,6 +72,19 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
+  packages/command-steering:
+    dependencies:
+      sh-analysis:
+        specifier: 0.5.0
+        version: 0.5.0
+      sh-ast:
+        specifier: 0.17.0
+        version: 0.17.0
+    devDependencies:
+      ajv:
+        specifier: 8.17.1
+        version: 8.17.1
+
 packages:
 
   '@changesets/apply-release-plan@8.1.1':
@@ -633,6 +646,9 @@ packages:
   ajv@6.15.0:
     resolution: {integrity: sha512-fgFx7Hfoq60ytK2c7DhnF8jIvzYgOMxfugjLOSMHjLIPgenqa7S7oaagATUq99mV6IYvN2tRmC0wnTYX6iPbMw==}
 
+  ajv@8.17.1:
+    resolution: {integrity: sha512-B/gBuNg5SiMTrPkC+A2+cW0RszwxYmn6VYxB/inlBStS5nx6xHIt/ehKRhIMhqusl7a8LjQoZnjCs5vhwxOQ1g==}
+
   ajv@8.18.0:
     resolution: {integrity: sha512-PlXPeEWMXMZ7sPYOHqmDyCJzcfNrUr3fGNKtezX14ykXOEIvyK81d+qydx89KY5O71FKMPaQ2vBfBFI5NHR63A==}
 
@@ -1056,6 +1072,18 @@ packages:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
+
+  sh-analysis@0.5.0:
+    resolution: {integrity: sha512-PlIc1H3Mwv4Yzv1THoWeWCanes7//Do37N/1VLTCJMPBSREu8DTpdauB3ETF9gIbybZnZbj6/fE5/XETB0mTXg==}
+    engines: {node: ^22.14.0 || >=24}
+
+  sh-ast@0.14.0:
+    resolution: {integrity: sha512-ItcaFPOhlz9cR6pVmImlaQ52K5LYGhSr+/2OahzpJnEO7yRLY3tpU9ByjHGByqr1TCRc+Gpi4GwSE0K6mpmxhw==}
+    engines: {node: ^22.14.0 || >=24}
+
+  sh-ast@0.17.0:
+    resolution: {integrity: sha512-9DGtw6trys+2etkJvH8hg3yEc19aC9kzSJi2fYDKjQhG2gKYfA4CKO7thHpuCNYhbSeDYpqGb/Z8oCvJOdwhvA==}
+    engines: {node: ^22.14.0 || >=24}
 
   shebang-command@2.0.0:
     resolution: {integrity: sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==}
@@ -1800,7 +1828,7 @@ snapshots:
 
   ajv-formats@3.0.1:
     dependencies:
-      ajv: 8.20.0
+      ajv: 8.17.1
 
   ajv@6.15.0:
     dependencies:
@@ -1808,6 +1836,13 @@ snapshots:
       fast-json-stable-stringify: 2.1.0
       json-schema-traverse: 0.4.1
       uri-js: 4.4.1
+
+  ajv@8.17.1:
+    dependencies:
+      fast-deep-equal: 3.1.3
+      fast-uri: 3.1.9
+      json-schema-traverse: 1.0.0
+      require-from-string: 2.0.2
 
   ajv@8.18.0:
     dependencies:
@@ -2243,6 +2278,14 @@ snapshots:
   semver@7.7.4: {}
 
   semver@7.8.6: {}
+
+  sh-analysis@0.5.0:
+    dependencies:
+      sh-ast: 0.14.0
+
+  sh-ast@0.14.0: {}
+
+  sh-ast@0.17.0: {}
 
   shebang-command@2.0.0:
     dependencies:
