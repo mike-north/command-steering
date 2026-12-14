@@ -164,7 +164,7 @@ Steering → agent: command-steering [gh-api-intent] block unless justified:
 Not run. Prefer a covering porcelain command or registered narrow tool.
 If none covers this read, use /toolfab to propose a narrow tool, or retry with
 a specific reason using this complete form:
-# command-steering:justify gh-api-intent -- No available tool exposes this repository Actions permission setting.
+# command-steering:justify project/gh-api-intent -- No available tool exposes this repository Actions permission setting.
 gh api repos/acme/widgets/actions/permissions
 ```
 
@@ -173,15 +173,20 @@ Your agent checks available alternatives before using that retry. It submits the
 Your agent uses a leading, standalone shell comment:
 
 ```sh
-# command-steering:justify gh-api-intent -- No available tool exposes this repository Actions permission setting.
+# command-steering:justify project/gh-api-intent -- No available tool exposes this repository Actions permission setting.
 gh api repos/acme/widgets/actions/permissions
 ```
 
-A leading full-line comment stays unambiguous in multi-line input and survives pasting without merging into a preceding command. It lets the parser bind the marker to the next command site, whereas a trailing comment can attach to the wrong statement after editing.
+A marker is a standalone comment on a line before the first top-level shell statement.
+sh-ast supplies that boundary. Assignment-only and redirection-only statements count. For
+example, a marker after `MODE=local` is too late even though that assignment has no command site.
 
-Exact line grammar: `^# command-steering:justify (?<rule>[a-z][a-z0-9-]{0,63}) -- (?<reason>\S(?:[^\r\n]*\S)?)$`.
+Exact line grammar: `^# command-steering:justify (?<scope>user|project|local)/(?<rule>[a-z][a-z0-9-]{0,63}) -- (?<reason>\S(?:[^\r\n]*\S)?)$`.
 
-Only actual full-line comments before executable content count. The marker names one rule; its single-line reason of 1–500 Unicode code points applies to the submitted input, not the session or later commands. Multiple eligible rules require separate leading comment lines. Strings and heredoc bodies cannot supply markers. Hard denies remain effective. This is a fresh convention; existing dotfiles markers are not its contract.
+The scope and name identify one rule in the applicable configuration. This example addresses
+the project rule. A user rule of the same name needs a separate `user/gh-api-intent` marker.
+Each 1–500-code-point reason applies to the submitted input. A marker must be parsed as a
+comment, so strings and heredoc data cannot supply one. Hard denies remain effective.
 
 [open: R4]
 
@@ -193,7 +198,7 @@ Steering → agent: command-steering [gh-request-loop] block with agent-driven r
 Not run. This request loop repeats per-item API calls.
 Use one batched query that preserves the requested fields and pagination.
 If batching cannot preserve the result, explain the concrete limitation and retry:
-# command-steering:justify gh-request-loop -- <replace with the concrete batching limitation>
+# command-steering:justify project/gh-request-loop -- <replace with the concrete batching limitation>
 for n in 1 2 3; do gh api repos/acme/widgets/issues/$n; done
 Alternatively, use /toolfab to propose a narrow tool.
 ```

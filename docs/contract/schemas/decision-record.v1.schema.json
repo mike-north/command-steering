@@ -127,10 +127,13 @@
             "justified",
             "not-ready",
             "unchecked",
-            "disabled"
+            "disabled",
+            "unknown-environment"
           ]
         },
-        "verdict": { "enum": ["deny", "block", "rewrite", "nudge", null] },
+        "verdict": {
+          "anyOf": [{ "$ref": "#/$defs/verdict" }, { "type": "null" }]
+        },
         "shown": { "type": "boolean" },
         "sites": {
           "type": "array",
@@ -177,8 +180,25 @@
           "maxLength": 500
         }
       },
-      "if": { "properties": { "mode": { "const": "shadow" } } },
-      "then": { "properties": { "shown": { "const": false } } }
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "shadow" } } },
+          "then": { "properties": { "shown": { "const": false } } }
+        },
+        {
+          "if": {
+            "properties": { "outcome": { "const": "unknown-environment" } }
+          },
+          "then": {
+            "properties": {
+              "verdict": { "type": "null" },
+              "sites": { "maxItems": 0 },
+              "unchecked": { "maxItems": 0 },
+              "shown": { "const": false }
+            }
+          }
+        }
+      ]
     },
     "decision": {
       "type": "object",
@@ -281,6 +301,7 @@
           "items": {
             "type": "object",
             "required": [
+              "scope",
               "rule",
               "status",
               "reasonLength",
@@ -289,6 +310,7 @@
             ],
             "additionalProperties": false,
             "properties": {
+              "scope": { "$ref": "#/$defs/scope" },
               "rule": { "$ref": "#/$defs/ruleName" },
               "status": { "enum": ["applied", "ignored"] },
               "reasonLength": { "type": "integer", "minimum": 0 },
@@ -309,6 +331,7 @@
           "items": {
             "type": "object",
             "required": [
+              "scope",
               "rule",
               "kind",
               "shape",
@@ -318,6 +341,7 @@
             ],
             "additionalProperties": false,
             "properties": {
+              "scope": { "$ref": "#/$defs/scope" },
               "rule": { "$ref": "#/$defs/ruleName" },
               "kind": { "enum": ["suggestion", "replacement"] },
               "shape": { "$ref": "#/$defs/shape" },

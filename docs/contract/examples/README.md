@@ -82,17 +82,17 @@ through `--config-env`, the `GIT_CONFIG_*` environment variables, and a git alia
 
 ## `gh-api-intent`
 
-A block that allows a justified retry.
+A project-scope block that allows a justified retry.
 
-| Command                                                                                                                                                                  | Matches | Decision                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | ------------------------------------------------ |
-| `gh api repos/acme/widgets/actions/permissions`                                                                                                                          | yes     | `block`, with the retry form                     |
-| `gh api graphql -f query='{ viewer { login } }'`                                                                                                                         | yes     | `block`                                          |
-| `# command-steering:justify gh-api-intent -- No available tool exposes this repository Actions permission setting.` then `gh api repos/acme/widgets/actions/permissions` | yes     | `continue`: justified on the first attempt       |
-| `# command-steering:justify gh-api-intent -- <reason>` then `gh api repos/acme/widgets/actions/permissions`                                                              | yes     | `block`: a placeholder reason is ignored         |
-| `echo "never use gh api for this"`                                                                                                                                       | no      | `continue`: the words are one argument of `echo` |
-| `cat > notes.md <<'EOF'` with a heredoc line `gh api repos/o/r/pulls/1/comments`                                                                                         | no      | `continue`: heredoc data is not a command site   |
-| `gh pr view 5`                                                                                                                                                           | no      | `continue`                                       |
+| Command                                                                                                                                                                          | Matches | Decision                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
+| `gh api repos/acme/widgets/actions/permissions`                                                                                                                                  | yes     | `block`, with the retry form                     |
+| `gh api graphql -f query='{ viewer { login } }'`                                                                                                                                 | yes     | `block`                                          |
+| `# command-steering:justify project/gh-api-intent -- No available tool exposes this repository Actions permission setting.` then `gh api repos/acme/widgets/actions/permissions` | yes     | `continue`: justified on the first attempt       |
+| `# command-steering:justify project/gh-api-intent -- <reason>` then `gh api repos/acme/widgets/actions/permissions`                                                              | yes     | `block`: a placeholder reason is ignored         |
+| `echo "never use gh api for this"`                                                                                                                                               | no      | `continue`: the words are one argument of `echo` |
+| `cat > notes.md <<'EOF'` with a heredoc line `gh api repos/o/r/pulls/1/comments`                                                                                                 | no      | `continue`: heredoc data is not a command site   |
+| `gh pr view 5`                                                                                                                                                                   | no      | `continue`                                       |
 
 The agent sees, for the first command:
 
@@ -102,7 +102,7 @@ Not run. Raw GitHub API calls are broad and hard to allow safely for autonomous 
 Prefer a covering gh command (gh pr, gh issue, gh release, ...) or a registered narrow tool. If
 none covers this request, use /toolfab to propose a narrow tool.
 Or retry with a specific reason, using this complete form:
-# command-steering:justify gh-api-intent -- <reason>
+# command-steering:justify project/gh-api-intent -- <reason>
 gh api repos/acme/widgets/actions/permissions
 ```
 

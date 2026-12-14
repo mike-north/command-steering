@@ -126,5 +126,7 @@ second branch is unanchored, took 8.3 ms, and `^x|^a*b` took 0.003 ms.
 Of 34 cases compiled from celscript sources, cel-js agreed with the hand-derived expected value in
 27 and cel-go in 33. The cel-js differences were the global `matches`, the three-argument
 `replace`, `charAt`, `math.*` and a literal `int == double` comparison; the case both evaluators
-failed read an absent context key. The [environment](matching.md#the-cel-environment) registers the
-first three and excludes the rest, and the [rule context](rule-context.md) never omits a key.
+failed read an absent context key. These are measurements of the initial corpus. The
+[conformance gate](matching.md#conformance-gate) tests the production-configured evaluator,
+including code-point string semantics and the overloads it replaces. The
+[rule context](rule-context.md#fields) defines which keys each object variant supplies.

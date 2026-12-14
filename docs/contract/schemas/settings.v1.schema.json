@@ -66,6 +66,7 @@
       "additionalProperties": false,
       "properties": {
         "names": {
+          "description": "Custom names. Validation refuses exact names or slash-delimited basenames reserved by the sh-analysis default wrapper or embedded-command interpreter table.",
           "type": "array",
           "minItems": 1,
           "maxItems": 64,

@@ -121,7 +121,27 @@ Every check is pass or fail. There are no warnings: a file either loads or is re
 | Wrapper-awareness | `wrapper/argv-index`                                                                                                                                                      | The predicate reads `argv` by a constant index (`site.argv[1]`, `commands[0].argv[0]`). Use `args`, `name` or `wrappers` for a position or identity that is independent of additional wrappers. Both effective and wrapper anchors are allowed for names in the configured wrapper table.                                                                                                                                                                                                                                                                                                                                      |
 | Action            | `action/template-argsfrom`, `action/template-text`, `action/block-exit`                                                                                                   | A template uses `argsFrom` more than once; a literal word contains NUL or a line break; or a block names no exit besides a `suggestion` ([block](rule-file.md#block)). The schema rejects all three too; `validate` reports them with these codes instead of `schema/invalid`.                                                                                                                                                                                                                                                                                                                                                 |
 | Requirements      | `requires/path`                                                                                                                                                           | A required tool or registry path is not absolute, `~/`-relative, or (in project and local scope only) relative to the project root.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Settings          | `settings/scope`, `settings/invalid`, `settings/wrapper-default`                                                                                                          | A settings file exists in project scope; it doesn't validate against the [settings schema](schemas/settings.v1.schema.json) or its scope's allowed fields; or a custom wrapper names one of sh-analysis's default wrappers.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Settings          | `settings/scope`, `settings/invalid`, `settings/wrapper-default`                                                                                                          | A settings file exists in project scope; it doesn't validate against the [settings schema](schemas/settings.v1.schema.json) or its scope's allowed fields; or any custom wrapper name or basename [collides with a reserved name](#reserved-default-names).                                                                                                                                                                                                                                                                                                                                                                    |
+
+#### Reserved default names
+
+Reserve every name in sh-analysis's `DEFAULT_TRANSPARENT_WRAPPERS` and
+`DEFAULT_EMBEDDED_COMMAND_INTERPRETERS`. Compare each custom `names` entry and its
+basename against that set. The basename is the text after the last literal `/`, or the entire
+name when it has no slash. Use exact, case-sensitive Bash words for bare names and both
+absolute and relative paths. Do not normalize paths, resolve symlinks, fold case, or treat
+backslashes as separators.
+
+Refuse the settings file with `settings/wrapper-default` when any name collides. For example,
+`env`, `/usr/bin/env`, `bash`, `/bin/bash`, and `./bash` are all reserved spellings.
+Sh-analysis tries a wrapper's exact name before its absolute-path basename lookup, and checks
+for embedded commands only when it finds no wrapper. Interpreter detection uses a basename
+even for a relative path. These collisions are refused before the tables are passed to
+sh-analysis.
+
+**Acceptance case.** A custom `bash` wrapper that treats `-c` as an option without an
+operand is refused. With default analysis, `bash -c 'printf hello'`, `/bin/bash -c 'printf hello'`,
+and `./bash -c 'printf hello'` each have effective reason `embedded-command`.
 
 #### Anchoring
 
@@ -154,6 +174,18 @@ helps determine [truncation safety](rule-context.md#bounds).
 
 `site.name == "gh" && size(site.args) >= 1` is anchored on `gh`. `site.args.exists(a, a.static && a.text == "api")` is not anchored, and is refused.
 
+#### Environment dependencies
+
+Compute a dependency set from the checked, expanded predicate before caching its validation
+result. A reference to the context variable `cwd` adds that fact. A direct field selection or
+literal-key subscript on the context variable `environment` adds the named field. Any other
+use of the environment object, including passing it to a binding or a computed-key subscript,
+adds all three fields. Take the union across all branches and macro bodies. Reserved context
+names keep this check independent of local bindings. This is a conservative structural check,
+so the set includes any fact a predicate could read. At evaluation, the
+[environment eligibility check](rule-context.md#environment-facts) uses that set before running
+the predicate. No author-supplied null guard is required.
+
 #### Synthetic corpus
 
 An evaluation error leaves a rule [unchecked](evaluation.md#unchecked-rules), and its effect follows the [failure decision table](../glossary.md#fail-open--fail-closed). **Proposed default:** `validate` evaluates each predicate over a fixed synthetic
@@ -162,7 +194,9 @@ that raises an error for any of them (`cel/raises`). The corpus covers, at least
 
 - non-static words of every reason, in `args`, `argv` and `effective`;
 - empty `args`, `wrappers`, `context` and `uncertainties`, and a single-site `commands`;
-- `null` for `cwd`, `name` and every environment fact;
+- `null` for `name`, and both known and null values for `cwd` and each environment field.
+  Apply the eligibility check before evaluating the predicate. A null dependency skips evaluation;
+  a null unrelated fact leaves it eligible.
 - cut sites and a cut context, at the largest sizes the [bounds](rule-context.md#bounds) allow;
 - words that are empty, 4,096 characters long, or contain line breaks and non-ASCII characters.
 

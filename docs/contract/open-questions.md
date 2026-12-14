@@ -38,10 +38,10 @@ that mapping and the toolfab migration disagree.
 
 ## Contract boundaries requiring a decision
 
-- **Tool readiness.** The proposed [`requires` checks](readiness.md) compare tool and registry
-  hashes before steering. The [ecosystem map](../../AGENTS.md#command-steering) places tool
-  assessment, fingerprints and approval outside steering. The external interface that should
-  replace these checks remains open.
+- **Tool readiness.** The v1 `requires` field and its [readiness checks](readiness.md) are
+  provisional. The proposed file and registry hash checks conflict with the
+  [ecosystem map](../../AGENTS.md#command-steering), which assigns tool assessment, fingerprints
+  and approval outside steering. The external interface to establish readiness remains open.
 - **Challenge outcomes.** The proposed `block` action supports a justification that resolves to
   allow, but the [challenge definition](../glossary.md#challenge) also permits ask and deny. The
   rule format does not express those outcomes, and the failure direction of blocks with other

@@ -24,24 +24,28 @@ The JSON Schema is [`schemas/rule-file.v1.schema.json`](schemas/rule-file.v1.sch
 
 ## Top-level fields
 
-| Field           | Required | Meaning                                                                                                                                                                                |
-| --------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schemaVersion` | yes      | The rule file format version, an integer. This file defines version `1`. An engine refuses a version it does not support.                                                              |
-| `name`          | yes      | The rule's name: `^[a-z][a-z0-9-]{0,63}$`. It equals the file's base name without `.json`. Justification markers, disable entries and decision records refer to the rule by this name. |
-| `description`   | yes      | One or two sentences for people reading `validate` output and decision records, 1–500 characters. It is never shown to the agent.                                                      |
-| `predicate`     | yes      | When the rule matches. See [predicate](#predicate).                                                                                                                                    |
-| `action`        | yes      | What the rule does when it matches. See [actions](#actions).                                                                                                                           |
-| `mode`          | no       | `"enforce"` or `"shadow"`. Shadow mode schedules best-effort evaluation after the live reply ([modes](scopes.md#rule-modes)). **Proposed default:** `"enforce"`.                       |
-| `requires`      | no       | Tools the rule's advice depends on, checked at every decision. See [readiness](readiness.md).                                                                                          |
-| `registeredBy`  | no       | Provenance for a rule another tool wrote: `{ "tool": "<name>", "version": "<version>" }`. Informational only.                                                                          |
+| Field           | Required | Meaning                                                                                                                                                          |
+| --------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion` | yes      | The rule file format version, an integer. This file defines version `1`. An engine refuses a version it does not support.                                        |
+| `name`          | yes      | The rule's name: `^[a-z][a-z0-9-]{0,63}$`. It equals the file's base name without `.json`. This is the name component of its [rule identity](#rule-identity).    |
+| `description`   | yes      | One or two sentences for people reading `validate` output and decision records, 1–500 characters. It is never shown to the agent.                                |
+| `predicate`     | yes      | When the rule matches. See [predicate](#predicate).                                                                                                              |
+| `action`        | yes      | What the rule does when it matches. See [actions](#actions).                                                                                                     |
+| `mode`          | no       | `"enforce"` or `"shadow"`. Shadow mode schedules best-effort evaluation after the live reply ([modes](scopes.md#rule-modes)). **Proposed default:** `"enforce"`. |
+| `requires`      | no       | Provisional v1 field for tools a matched rule depends on. See [readiness](readiness.md).                                                                         |
+| `registeredBy`  | no       | Provenance for a rule another tool wrote: `{ "tool": "<name>", "version": "<version>" }`. Informational only.                                                    |
 
 No other top-level field is allowed. A field this version does not define makes the file invalid,
 so a newer file is refused by an older engine rather than half-understood.
 
-A name identifies a rule within one [scope](scopes.md). Rules with the same name in different
-scopes are distinct rules; they all apply, and a disable entry or justification marker naming that
-name addresses all of them. **Proposed default:** a tool that registers rules prefixes their names
-with its own name (`toolfab-gh-pr-list`), to avoid colliding with names a person chooses.
+### Rule identity
+
+A rule's identity is its [scope](scopes.md) and name in the configuration applicable to the
+request, written `<scope>/<name>`, for example `project/gh-api-intent`. The scope comes from
+the registered location. Rules with the same name in different scopes have distinct identities. A [justification marker](evaluation.md#justification)
+addresses one identity. [Mode entries](scopes.md#rule-modes) use the unqualified name and apply
+across applicable scopes. **Proposed default:** a registrant prefixes its rule names with its own
+name (`toolfab-gh-pr-list`) to avoid collisions.
 
 ## Predicate
 
@@ -107,13 +111,13 @@ the replacement cannot render: the command is declined with the message alone, a
 
 The command does not run. The block names at least one way forward in `exits`.
 
-| Field              | Required | Meaning                                                                                                                                                     |
-| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `message`          | yes      | The concrete concern.                                                                                                                                       |
-| `exits.justify`    | no       | `true` when a [justification marker](evaluation.md#justification) for this rule lets the command through. The rendered block shows the complete retry form. |
-| `exits.shape`      | no       | A description of the command shape the agent should rewrite into (a block with agent-driven rewrite). Steering never constructs that command itself.        |
-| `exits.instead`    | no       | Prose naming another tool or approach.                                                                                                                      |
-| `exits.suggestion` | no       | A runnable alternative, as a [template](#command-templates).                                                                                                |
+| Field              | Required | Meaning                                                                                                                                                                        |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `message`          | yes      | The concrete concern.                                                                                                                                                          |
+| `exits.justify`    | no       | `true` when a [justification marker](evaluation.md#justification) for this rule identity can clear the block's contribution. The rendered block shows the complete retry form. |
+| `exits.shape`      | no       | A description of the command shape the agent should rewrite into (a block with agent-driven rewrite). Steering never constructs that command itself.                           |
+| `exits.instead`    | no       | Prose naming another tool or approach.                                                                                                                                         |
+| `exits.suggestion` | no       | A runnable alternative, as a [template](#command-templates).                                                                                                                   |
 
 At least one of `exits.justify: true`, `exits.shape` or `exits.instead` is required: every block
 points somewhere. A `suggestion` does not count on its own, because it renders only for a plain

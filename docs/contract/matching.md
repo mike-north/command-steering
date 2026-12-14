@@ -15,28 +15,45 @@ The engine evaluates every predicate in one fixed CEL environment:
 
 - **Variables:** `site`, `commands`, `uncertainties`, `cwd`, `environment` and `truncated`, typed as in the
   [rule context](rule-context.md) for the context version the rule file declares.
-- **Standard functions and macros**, as far as the [conformance gate](#conformance-gate) admits
-  them: operators, `size`, `in`, `has`, `all`, `exists`, `exists_one`, `map`, `filter`, type
-  conversions, and the string methods `contains`, `startsWith`, `endsWith`, `matches`, `split`,
-  `substring`, `indexOf`, `lastIndexOf`, `lowerAscii`, `trim` and `join`.
-- **Bindings:** `cel.bind`, which celscript uses for every `const`, optional chain and `??`.
-- **Registered functions:** **Proposed default:** the engine registers exactly three functions,
-  each with the meaning celscript's lowering expects:
-
-  | Function                                        | Meaning                                                                          |
-  | ----------------------------------------------- | -------------------------------------------------------------------------------- |
-  | `matches(string, string) -> bool`               | The global form of `string.matches`, which celscript emits for `matches(s, re)`. |
-  | `string.replace(string, string, int) -> string` | Replace up to n occurrences (all when n is negative).                            |
-  | `string.charAt(int) -> string`                  | The character at an index.                                                       |
-
-- **Not available:** the math extension (`math.*`, which celscript emits for `Math.*`), the
-  `strings16.*` functions of celscript's `advanced-strings` pack, and any function not listed above.
-  A predicate that calls one fails validation (`cel/function`).
+- **Standard functions and macros:** CEL operators, `size`, `in`, `has`, `all`, `exists`,
+  `exists_one`, `map`, `filter`, and type conversions admitted by the
+  [conformance gate](#conformance-gate). The string overloads are specified below.
+- **Bindings:** `cel.bind`, which celscript uses for local constants, optional chaining and `??`.
+- **Extensions:** Use the CEL string extension overloads listed below and the global
+  `matches(string, string) -> bool`, which celscript emits for `matches(s, re)`.
+- **Unavailable:** the math extension (`math.*`), the UTF-16 `strings16.*` extension,
+  and overloads outside the supported subset. Calls to them fail validation (`cel/function`).
 - **Result type:** `bool`. Any other result is refused at validation and treated as an evaluation
   error at run time.
 
 A predicate cannot reach the filesystem, the clock, the network or process environment variables;
 the context is everything it sees.
+
+### String semantics
+
+The reference is CEL with the cel-go string extensions used by the oracle. Every string is a
+sequence of Unicode scalar values. Reject predicate literals containing unpaired surrogates
+during validation (`cel/unsupported`) and apply the [context projection](rule-context.md) before
+evaluation. Replace any native cel-js overload or operator whose result differs from the
+reference, using a local patch where registration cannot replace it. Validation and
+production evaluation use the same configured evaluator.
+
+| Operations                                                   | Required result                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `size(s)`, `s.size()`                                        | Count Unicode code points. The native cel-js string overloads already do this. Context limits measured in UTF-16 code units are separate.                                                                                                                                                                  |
+| `s.indexOf(needle[, from])`, `s.lastIndexOf(needle[, from])` | Return the zero-based code-point index or `-1` if absent. A nonempty needle with a negative offset is an error. An offset at or beyond the string length returns `-1`. An empty needle returns the supplied offset, or zero for forward search and the code-point length for backward search when omitted. |
+| `s.substring(start[, end])`, `s.charAt(index)`               | Use code-point offsets. Substring is half-open and defaults its end to the string length. Negative, reversed, or out-of-range bounds are errors. At the string length, `charAt` returns the empty string.                                                                                                  |
+| `s.lowerAscii()`, `s.trim()`                                 | Lowercase ASCII A–Z only. Trim Unicode White_Space, including U+0085 and excluding U+FEFF.                                                                                                                                                                                                                 |
+| `s.split(separator[, n])`                                    | Split on the literal separator. With an empty separator, split between code points. A negative or omitted limit is unlimited, zero returns an empty list, and a positive limit keeps the unsplit remainder in its final entry.                                                                             |
+| `s.replace(old, replacement, n)`                             | Replace up to `n` non-overlapping occurrences with literal replacement text. A negative limit replaces all, and zero returns the original. The empty needle matches at code-point boundaries, including both ends.                                                                                         |
+| `contains`, `startsWith`, `endsWith`, `join`                 | Use literal string content. `join` takes a list of strings and an optional literal separator, which defaults to empty.                                                                                                                                                                                     |
+| `matches(s, pattern)`, `s.matches(pattern)`                  | Both forms apply the same [pattern subset](#regular-expressions).                                                                                                                                                                                                                                          |
+| String ordering with `<`, `<=`, `>`, or `>=`                 | Compare code points lexicographically, including across the Basic Multilingual Plane boundary.                                                                                                                                                                                                             |
+
+For conversions with a string operand or result, v1 admits `string` from a string, bool, int
+or uint, and `bytes` from a string. Refuse other such conversions, including any dynamically
+resolved call that can select one of those excluded overloads. The rule subset has no need
+for JavaScript numeric parsing or lossy decoding at predicate evaluation time.
 
 ### Limits
 
@@ -145,7 +162,7 @@ The subset closes the two ways a pattern could behave differently from its autho
   lookaround, inline flags, named groups and `\b`. A class that needs "anything but" is spelled
   out (`[A-Za-z0-9_-]`).
 
-The context has no raw command text, so `matches` only ever runs over resolved words, for example
+A pattern can test a string fact, for example a resolved word:
 `site.args.exists(a, a.static && a.text.matches("^repos/[A-Za-z0-9_.-]+/"))`.
 
 ## Authoring in celscript
@@ -226,11 +243,10 @@ the WebAssembly evaluator took several hundred milliseconds.
 
 ### Conformance gate
 
-CI evaluates every construct celscript can emit for rule predicates with both cel-js and the oracle,
-over the same contexts, and the results must agree. That gate defines the supported predicate
-subset: the [environment](#the-cel-environment) lists only what passes it. A rule that uses a
-function outside it fails `validate`. Upgrading the pinned cel-js version, or the bundled celscript
-compiler, requires the gate to pass again.
+CI runs every supported construct against the production-configured cel-js evaluator and the
+cel-go oracle over the same contexts. Values and evaluation failure behavior must agree.
+Excluded constructs are checked for refusal by `validate`. A change to the evaluator, its local
+patches, the oracle or the bundled compiler requires the gate to pass again.
 
 The gate's corpus must include, at least:
 
@@ -260,31 +276,45 @@ The gate's corpus must include, at least:
   windowed or prefix-safe predicate over a site cut by the bound, compared with the same predicate
   over the uncut site, which must agree.
 
-Known differences, all handled by the environment above: cel-js does not provide the global
-`matches`, the three-argument `replace` or `charAt` (registered by the engine), cannot register the
-namespaced `math.*` or `strings16.*` functions (not available), and rejects a comparison of an
-integer literal with a double literal (`1 == 1.0`), which context fields, being dynamic, do not
-trigger.
+The string corpus includes these pinned cases, plus the null-dependency preflight cases in
+[registration](registration.md#synthetic-corpus):
+
+| CEL expressions or inputs                                                              | Expected                                                                                                                                  |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `"a👋b".indexOf("b")`, `"👋b👋b".lastIndexOf("b")`                                     | `2` and `3`. Also test offset search with a nonempty needle at the length, a negative offset, and an empty needle with a supplied offset. |
+| `"a👋b".substring(1, 2)`, `"a👋b".substring(2)`                                        | `"👋"` and `"b"`. Test reversed and out-of-range bounds as evaluation errors.                                                             |
+| `"a👋b".charAt(1)`, `"a👋b".charAt(3)`, `"a👋b".charAt(4)`                             | `"👋"`, `""`, and an evaluation error.                                                                                                    |
+| `size("a👋b")`, `"a👋b".size()`                                                        | Both return `3`.                                                                                                                          |
+| `"ÄA".lowerAscii()`, `"\u0085x\u0085".trim()`, `"\uFEFFx".trim()`                      | `"Äa"`, `"x"`, and `"\uFEFFx"`.                                                                                                           |
+| `"a👋b".split("")`, `"a👋b".split("", 2)`, `"a👋b".split("", 0)`                       | `["a", "👋", "b"]`, `["a", "👋b"]`, and `[]`.                                                                                             |
+| `"👋".replace("", "-", -1)`, `"aba".replace("a", "$&", 1)`, `"a".replace("a", "b", 0)` | `"-👋-"`, `"$&ba"`, and `"a"`.                                                                                                            |
+| `"a👋b".contains("👋")`, `"👋b".startsWith("👋")`, `"a👋".endsWith("👋")`              | All return true.                                                                                                                          |
+| `["a", "👋"].join("-")`, `["a", "👋"].join()`                                          | `"a-👋"` and `"a👋"`.                                                                                                                     |
+| `"\uE000" < "👋"`, `"a👋b".matches("^a")`, `matches("a👋b", "^a")`                     | All return true.                                                                                                                          |
+| `string(12)`, `bytes("👋")`, `int("")`                                                 | `"12"`, UTF-8 bytes, and validation refusal, respectively.                                                                                |
+
+The evaluator supplies missing overloads for global `matches`, counted `replace`, and
+`charAt`. It replaces the incompatible index, split, case, trim and string-ordering behavior
+before the gate runs. The gate checks the known literal int/double comparison difference as a
+validation refusal (`cel/unsupported`).
 
 ### Known evaluator issues
 
 The cel-js issue tracker had 10 open issues when this draft was written. These are the ones that
 touch rule predicates, and how the contract handles each:
 
-| Issue                                                                                                                | Effect                                                                                                                                                                              | Handling                                                                                                                                        |
-| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [#106](https://github.com/marcbachmann/cel-js/issues/106)                                                            | A macro over an empty list literal raises an error.                                                                                                                                 | In the gate corpus. A macro applied to an empty list literal fails `validate` (`cel/unsupported`).                                              |
-| [#111](https://github.com/marcbachmann/cel-js/issues/111)                                                            | Map literals lose `constructor`, `__proto__` and `prototype` keys and turn integer and boolean keys into strings. A map in the input with an own `constructor` key raises an error. | The context has no command-derived keys. A map literal with a non-string key or one of those three keys fails `validate` (`cel/unsupported`).   |
-| [#104](https://github.com/marcbachmann/cel-js/issues/104)                                                            | `has()` on a field of a map literal raises an error.                                                                                                                                | `has()` on a map literal fails `validate` (`cel/unsupported`). Predicates have no need for `has()` on context fields, which are always present. |
-| [#112](https://github.com/marcbachmann/cel-js/issues/112)                                                            | A map literal with a repeated key keeps the last value instead of raising an error.                                                                                                 | A repeated map literal key fails `validate` (`cel/unsupported`).                                                                                |
-| [#105](https://github.com/marcbachmann/cel-js/issues/105)                                                            | Integer overflow is not reported.                                                                                                                                                   | No effect on context facts, which are small counts and indexes.                                                                                 |
-| [#101](https://github.com/marcbachmann/cel-js/issues/101), [#109](https://github.com/marcbachmann/cel-js/issues/109) | Cross-type equality ignores registered overloads; serialization mis-escapes some Unicode.                                                                                           | No effect: the engine registers no custom types and does not serialize expressions.                                                             |
+| Issue                                                                                                                | Effect                                                                                                                                                                              | Handling                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [#106](https://github.com/marcbachmann/cel-js/issues/106)                                                            | A macro over an empty list literal raises an error.                                                                                                                                 | In the gate corpus. A macro applied to an empty list literal fails `validate` (`cel/unsupported`).                                            |
+| [#111](https://github.com/marcbachmann/cel-js/issues/111)                                                            | Map literals lose `constructor`, `__proto__` and `prototype` keys and turn integer and boolean keys into strings. A map in the input with an own `constructor` key raises an error. | The context has no command-derived keys. A map literal with a non-string key or one of those three keys fails `validate` (`cel/unsupported`). |
+| [#104](https://github.com/marcbachmann/cel-js/issues/104)                                                            | `has()` on a field of a map literal raises an error.                                                                                                                                | `has()` on a map literal fails `validate` (`cel/unsupported`). Context variants expose their fields through the documented discriminants.     |
+| [#112](https://github.com/marcbachmann/cel-js/issues/112)                                                            | A map literal with a repeated key keeps the last value instead of raising an error.                                                                                                 | A repeated map literal key fails `validate` (`cel/unsupported`).                                                                              |
+| [#105](https://github.com/marcbachmann/cel-js/issues/105)                                                            | Integer overflow is not reported.                                                                                                                                                   | Use checked CEL integer arithmetic. Include an overflowing signed expression in the gate and check for an evaluation error.                   |
+| [#101](https://github.com/marcbachmann/cel-js/issues/101), [#109](https://github.com/marcbachmann/cel-js/issues/109) | Cross-type equality ignores registered overloads; serialization mis-escapes some Unicode.                                                                                           | No effect: the engine registers no custom types and does not serialize expressions.                                                           |
 
-Two behaviors that matter more are not tracked as issues: the missing global `matches`, `replace`
-and `charAt`, handled by the [registered functions](#the-cel-environment), and a regular expression
-that never finishes, handled by [isolation](#isolation-and-deadline). Recent issues are conformance
-reports that had no response when this draft was written, so the contract assumes that any fix the
-engine needs is carried as a local shim or patch, checked by the gate.
+The [string semantics](#string-semantics) cover missing and divergent overloads.
+[Isolation](#isolation-and-deadline) bounds evaluation of a regular expression that does not finish. Recent issues are conformance
+reports that had no response when this draft was written, so the contract carries evaluator corrections as local patches checked by the gate.
 
 ### Failure surface
 

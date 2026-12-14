@@ -4,10 +4,12 @@ How one decision is made, from the command the host reports to the response the 
 
 ## Pipeline
 
-1. **Parse and analyze.** Build the [rule context](rule-context.md) from sh-ast and sh-analysis.
-   Handle failures as [unanalyzable input](#unanalyzable-input).
+1. **Resolve environment facts, then parse and analyze.** Establish the request's
+   [environment facts](rule-context.md#environment-facts) and rule eligibility before shell
+   analysis. Build the command facts from sh-ast and sh-analysis. Handle failures as
+   [unanalyzable input](#unanalyzable-input).
 2. **Read justification markers** from the leading comments ([justification](#justification)).
-3. **Select enforcing candidates.** For each site, select rules in `enforce` [mode](scopes.md#rule-modes)
+3. **Select enforcing candidates.** For each site, select eligible rules in `enforce` [mode](scopes.md#rule-modes)
    whose [anchors](registration.md#anchoring) include its command name, full effective command,
    a wrapper, or the reason its effective command is unknown. Use the full facts before
    [bounds](rule-context.md#bounds) apply, including the entire wrapper chain.
@@ -40,21 +42,23 @@ for an empty rule set.
 
 ## Justification
 
-A justification lets a block whose action has `exits.justify: true` pass. The marker grammar is the
-integration guide's:
+A justification clears one matched block whose action has `exits.justify: true`. The marker
+names its [rule identity](rule-file.md#rule-identity) using this grammar:
 
 ```text
-^# command-steering:justify (?<rule>[a-z][a-z0-9-]{0,63}) -- (?<reason>\S(?:[^\r\n]*\S)?)$
+^# command-steering:justify (?<scope>user|project|local)/(?<rule>[a-z][a-z0-9-]{0,63}) -- (?<reason>\S(?:[^\r\n]*\S)?)$
 ```
 
-- **Only real leading comments count.** A marker counts only when it is a comment node in the
-  sh-ast syntax tree, it is the only thing on its line, and it appears before the first command
-  site. Text in strings, heredoc bodies or trailing comments is never a marker, whatever it
-  contains.
-- **A marker is bound to the one rule it names.** It applies to every matched block with that name
-  and `exits.justify: true`, and to nothing else. A reason never clears another rule. A marker
-  naming a nudge, rewrite or deny, a rule that did not match, or no rule at all, has no effect, and
-  the decision record lists it as ignored.
+- **Only leading top-level comments count.** Accept a standalone sh-ast `Comment` only before
+  the start of the first top-level `Stmt`. Compare the comment's hash position with the first
+  statement's start position as supplied by sh-ast. The comment must be on an earlier line.
+  Assignment-only and redirection-only statements delimit the prefix even when sh-analysis
+  emits no command site for them. Ignore comments in later statements or nested constructs.
+  When there are no statements, leading file comments can be recorded but cannot clear a block.
+- **A marker addresses one rule identity.** Both the scope and the name must match. A second
+  block with the same name in a different scope needs its own marker. A syntactically valid
+  marker targeting a missing rule, a nonmatching rule, or an action without a justification exit
+  is recorded as ignored. An unqualified name does not form a marker.
 - **Reason limits.** A reason has 1–500 Unicode code points. The grammar requires a non-empty
   reason. A longer reason or a placeholder that starts with `<` and ends with `>` is ignored.
   The record retains its length and digest when available.
@@ -63,19 +67,21 @@ integration guide's:
 - **A marker applies to the input it is part of**, not to the session or later commands.
 
 **Proposed default:** a justification works on the first attempt. A command that carries a valid
-marker for a matching justifiable block passes even if that rule never blocked an earlier attempt.
+marker for a matching justifiable block clears that contribution on the first attempt, even if the
+rule has no earlier decision for the input.
 No per-session state is kept.
 
 ### Behaviour this contract rules out
 
-Raw-text bypass gates in use today show three behaviours a justification must not have. Each is an
-acceptance case.
+These cases define the boundary of a justification.
 
-| Input                                                                                                                                                                                                                      | Expected decision                                                                                                                               |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| A command with a trailing `#bypass_reason: …` comment, submitted twice in a row.                                                                                                                                           | Blocked both times. A trailing comment is not a marker, and repeating a command earns nothing; only a leading marker naming the rule passes it. |
-| `# command-steering:justify gh-api-intent -- No available tool reads this setting.` followed by `gh api repos/acme/widgets/actions/permissions && rm notes.txt`, with a block rule on `rm` (`rm-workspace`) also matching. | `gh-api-intent` is justified; `rm-workspace` still blocks, so the command does not run. A reason clears only the rule it names.                 |
-| `rm notes.txt`, then a heredoc whose body contains `# command-steering:justify rm-workspace -- reason text inside heredoc data`.                                                                                           | `rm-workspace` blocks. Heredoc data never supplies a marker.                                                                                    |
+| Input                                                                                                                                                                                                                              | Expected decision                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| A command with a well-formed qualified marker after the command on the same line, submitted twice.                                                                                                                                 | The block stands both times. The trailing comment is outside the leading prefix.                                                |
+| `# command-steering:justify project/gh-api-intent -- No available tool reads this setting.` followed by `gh api repos/acme/widgets/actions/permissions && rm notes.txt`, with a block rule on `rm` (`rm-workspace`) also matching. | `gh-api-intent` is justified; `rm-workspace` still blocks, so the command does not run. A reason clears only the rule it names. |
+| `rm notes.txt`, then a heredoc whose body contains `# command-steering:justify project/rm-workspace -- reason text inside heredoc data`.                                                                                           | `rm-workspace` blocks. Heredoc data never supplies a marker.                                                                    |
+| User and project instances of `gh-api-intent` both match, with only a leading `project/gh-api-intent` marker.                                                                                                                      | The project instance contributes `continue`. The user instance still blocks.                                                    |
+| `MODE=local` on the first line, a well-formed project marker on the next, then the matching command.                                                                                                                               | The block stands. The assignment is the first statement.                                                                        |
 
 ## Suggestions and rewrites
 
@@ -105,15 +111,25 @@ canonical form: a command a rewrite rule matches does not run until it no longer
 
 The engine produces a host-neutral outcome, and the host adapter renders it:
 
-| Verdict                    | Host outcome                                                               |
-| -------------------------- | -------------------------------------------------------------------------- |
-| `continue`                 | Neutral output: no decision, no context. Ordinary host permissions decide. |
-| `nudge`                    | [Allow](../glossary.md#allow), with advice as model-visible context.       |
-| `rewrite`, `block`, `deny` | Decline, with the messages as the model-visible reason.                    |
+| Verdict                    | Host outcome                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `continue`                 | Neutral output that leaves ordinary host permissions in force. When evaluation requires a failure explanation, carry it as added context. Otherwise omit context. |
+| `nudge`                    | [Allow](../glossary.md#allow), with advice as model-visible context.                                                                                              |
+| `rewrite`, `block`, `deny` | Decline, with the messages as the model-visible reason.                                                                                                           |
+
+Deliver every required failure explanation through the same model-visible channel as the
+decision's message. For `continue` and `nudge`, use added context. For a decline, include the
+explanation in the reason. Fail-open explanations remain visible alongside completed rule
+messages.
+
+**Acceptance case.** When analysis fails with only an eligible nudge rule, the adapter sends
+neutral output. The host exposes the explanation as added context and applies its ordinary
+permission handling.
 
 Neutral output is not an explicit permission grant. The message layout follows the examples in the
 [integration guide](../integration-guide.md#work-with-the-agent-each-day): a header line
-`command-steering [<rule>] <verdict>:` per rule, the rule's message, then its exits or replacement.
+`command-steering [<name>] <verdict>:` per rule, the rule's message, then its exits or replacement.
+A retry form carries the rule's qualified identity in the marker.
 
 ## Unchecked rules
 
@@ -123,7 +139,9 @@ exhausted engine budget (`not-evaluated`). The [failure decision table](../gloss
 defines affected rules, failure direction and messages. In particular, an unchecked hard deny
 fails closed; a nudge or challenge resolving to allow fails open, as does a standalone rewrite
 under the proposed default. Apply this policy to unchecked enforcing sites even when the same rule
-matches another site. Completed decisions remain in effect. An unchecked evaluation establishes
+matches another site. Completed decisions remain in effect. A rule excluded by its environment dependencies is
+ineligible rather than unchecked, including on analysis failure and when the engine budget
+expires. An unchecked evaluation establishes
 neither a match nor a non-match, and its ordinary exits cannot clear the failure. Unchecked shadow
 work contributes only to the record.
 
@@ -146,8 +164,7 @@ failure messages required by the failure decision table.
 ## Unanalyzable input
 
 When sh-ast cannot parse input or sh-analysis cannot analyze it, evaluation cannot start. Apply
-the [failure decision table](../glossary.md#fail-open--fail-closed) to all enforcing rules; do not
-infer command sites or anchors by scanning the raw text. Record the analysis failure and affected
+the [failure decision table](../glossary.md#fail-open--fail-closed) to all eligible enforcing rules. Use only syntax facts to identify sites and anchors. Record the analysis failure and affected
 rules on a best-effort basis. When shadow comparison runs, apply the same failure table to its
 rules for the counterfactual only.
 

@@ -300,11 +300,17 @@ instead.
 | `machineClass` | A label the user sets in the user [settings file](scopes.md#settings-files) (`environment.machineClass`), such as `"work"` or `"personal"`; `null` when it is not set. Steering gives the label no meaning of its own; rules compare it with literals.                  |
 | `worktreeRoot` | The absolute path of the [project root](registration.md#directories) located for this decision: the nearest ancestor of `cwd` that contains a `.git` entry, which for a linked git worktree is that worktree. `null` when there is no such ancestor or `cwd` is `null`. |
 
-A rule must treat `null` as unknown, never as a value. A condition that requires a fact to have a
-value is false when it is `null` (`environment.platform == "darwin"`). A condition that excludes a
-value must also require the fact to be known, so that unknown never matches by accident: write
-`environment.platform != null && environment.platform != "darwin"`, not
-`environment.platform != "darwin"`. A rule that depends on an unknown fact contributes nothing.
+Expose string facts as Unicode scalar values. If a host-supplied environment fact contains an
+unpaired surrogate, expose `null` for that fact.
+
+The reported `cwd` and these three fields are environment dependencies. A `null` value
+means the corresponding fact is unknown. Before considering a rule for any site, the engine
+checks the dependency set derived by [validation](registration.md#environment-dependencies).
+If any dependency is unknown, the rule is ineligible for the whole request and contributes no
+verdict or failure. This applies even when evaluation could short-circuit around the read or
+the predicate explicitly compares the fact with `null`. For example, a rule reading
+`environment.platform != "darwin"` cannot match an unknown platform. A rule with no environment
+dependencies remains eligible.
 
 ## Custom wrappers
 
@@ -331,10 +337,11 @@ Each entry uses the data fields of sh-analysis's `WrapperSpec`: `names` (require
 `noArgFlags`, `stopsChainFlags`, `unresolvableFlags`, `positionalOperandsBeforeCommand` and
 `assignmentOperands` (`"shell-identifier"`, `"env"` or `"sudo"`). The pattern field
 `noArgFlagPattern` is not available, because settings are data, and neither is `shellBuiltin`,
-because a custom wrapper is an executable, never a shell builtin. Custom wrappers are appended after sh-analysis's defaults; an entry that names a default
-wrapper is refused, so a setting cannot change how `sudo` or `env` are read. Local entries are
-added to user entries. `validate` and the engine use the same configured table. The validation
-report and decision record identify it by digest.
+because a custom wrapper is an executable, never a shell builtin. Custom wrappers follow
+sh-analysis's defaults. Any entry whose name or basename equals a name from the default wrapper
+or interpreter tables is refused under the [registration check](registration.md#reserved-default-names)
+in both user and local settings. Local entries are added to user entries. `validate` and the engine use the same
+configured table. The validation report and decision record identify it by digest.
 
 ## Writing predicates against it
 

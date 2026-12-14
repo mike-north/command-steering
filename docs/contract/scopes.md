@@ -21,13 +21,13 @@ explicit [mode entry](#rule-modes).
 
 Each matched rule contributes one verdict. The verdicts, from most to least restrictive:
 
-| Order | Verdict    | From action         | The command                                                                     |
-| ----- | ---------- | ------------------- | ------------------------------------------------------------------------------- |
-| 1     | `deny`     | `deny`              | does not run; no agent-controlled way through                                   |
-| 2     | `block`    | `block`             | does not run; the block names its exits                                         |
-| 3     | `rewrite`  | `rewrite`           | does not run; the agent resubmits a canonical form, given exactly when possible |
-| 4     | `nudge`    | `nudge`             | runs; the agent receives advice                                                 |
-| 5     | `continue` | no rule contributes | runs; ordinary host permissions decide                                          |
+| Order | Verdict    | From action                              | The command                                                                     |
+| ----- | ---------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
+| 1     | `deny`     | `deny`                                   | does not run; no agent-controlled way through                                   |
+| 2     | `block`    | `block`                                  | does not run; the block names its exits                                         |
+| 3     | `rewrite`  | `rewrite`                                | does not run; the agent resubmits a canonical form, given exactly when possible |
+| 4     | `nudge`    | `nudge`                                  | runs; the agent receives advice                                                 |
+| 5     | `continue` | a justified block or no rule contributes | runs; ordinary host permissions decide                                          |
 
 The most restrictive verdict among all contributions is the decision's verdict. A nudge never
 overrides a block, and a justified retry of one rule never overrides another rule's block or deny.
@@ -36,13 +36,13 @@ A matched rule retains its verdict when its suggestion or replacement cannot be 
 
 ## Combining contributions
 
-Only contributions at the winning verdict are shown to the agent. Contributions at lower verdicts
-are recorded in the [decision record](decision-records.md) and not rendered, because a command that
-does not run gains nothing from advice about running it.
+Render rule messages at the winning verdict. Keep lower contributions in the
+[decision record](decision-records.md). Deliver any required failure explanation with the
+[host response](evaluation.md#host-response).
 
 - **`deny`:** every matching deny is shown.
 - **`block`:** every matching block is shown with its exits. When several blocks allow
-  justification, the retry form carries one marker line per rule. When any shown block does not
+  justification, the retry form carries one marker line per [rule identity](rule-file.md#rule-identity). When any shown block does not
   allow justification, the message says that a justification alone will not let the command
   through.
 - **`rewrite`:** a decision can offer only one replacement. When exactly one rewrite contributes
@@ -103,12 +103,12 @@ User and local scope each have one settings file, `<root>/settings.json`. The JS
 }
 ```
 
-| Field         | User | Local | Meaning                                                                                                                                       |
-| ------------- | ---- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rules`       | yes  | yes   | Mode entries: `name`, `mode` (`enforce`, `shadow` or `disabled`) and a `reason` of 1–500 characters, recorded with every decision it affects. |
-| `wrappers`    | yes  | yes   | [Custom wrappers](rule-context.md#custom-wrappers). Local entries are added to user entries.                                                  |
-| `environment` | yes  | no    | `machineClass`, the label behind the [environment fact](rule-context.md#environment-facts).                                                   |
-| `records`     | yes  | no    | [Decision record settings](decision-records.md#settings).                                                                                     |
+| Field         | User | Local | Meaning                                                                                                                                                                                      |
+| ------------- | ---- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rules`       | yes  | yes   | Mode entries: `name`, `mode` (`enforce`, `shadow` or `disabled`) and a `reason` of 1–500 characters, recorded with every decision it affects.                                                |
+| `wrappers`    | yes  | yes   | [Custom wrappers](rule-context.md#custom-wrappers). Local entries are added to user entries. Default wrapper and interpreter names are reserved in both scopes, including as path basenames. |
+| `environment` | yes  | no    | `machineClass`, the label behind the [environment fact](rule-context.md#environment-facts).                                                                                                  |
+| `records`     | yes  | no    | [Decision record settings](decision-records.md#settings).                                                                                                                                    |
 
 A settings file that names a field its scope does not allow is refused. The
 [configuration fails to load](registration.md#what-refused-means) until the settings file is
