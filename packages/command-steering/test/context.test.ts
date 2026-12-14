@@ -264,6 +264,47 @@ await test("arithmetic and nested command substitutions are analyzable", () => {
   assert.deepEqual(nested[1]?.site.context, [{ kind: "cmdSubst" }]);
 });
 
+await test("quoted and heredoc command substitutions remain command sites", () => {
+  const input = `printf '%s\\n' "$(uname)"
+cat <<EOF_EXPANDING
+$(date)
+EOF_EXPANDING
+cat <<'EOF_LITERAL'
+$(date)
+EOF_LITERAL`;
+  const found = contexts(input);
+  assert.deepEqual(
+    found.map(({ site }) => site.name),
+    ["printf", "uname", "cat", "date", "cat"],
+  );
+  assert.deepEqual(
+    found.map(({ site }) => site.context),
+    [[], [{ kind: "cmdSubst" }], [], [{ kind: "cmdSubst" }], []],
+  );
+  assert.deepEqual(
+    found.map(({ site }) => site.index),
+    [0, 1, 2, 3, 4],
+  );
+  const validate = new Ajv2020().compile(schema);
+  for (const context of found)
+    assert.equal(validate(context), true, JSON.stringify(validate.errors));
+});
+
+await test("Bash locale-dependent words retain their uncertainty", () => {
+  const context = first("printf '%s\\n' $'é'");
+  assert.deepEqual(context.site.argv, [
+    s("printf"),
+    s("%s\\n"),
+    { static: false, reason: "locale" },
+  ]);
+  assert.deepEqual(context.site.args, [
+    s("%s\\n"),
+    { static: false, reason: "locale" },
+  ]);
+  const validate = new Ajv2020().compile(schema);
+  assert.equal(validate(context), true, JSON.stringify(validate.errors));
+});
+
 await test("the final wrapper in the chain remains effective", () => {
   const site = first("command -v printf").site;
   assert.deepEqual(site.effective, s("command"));

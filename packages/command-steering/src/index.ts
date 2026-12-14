@@ -210,6 +210,7 @@ function project(
   wrappers: readonly WrapperSpec[],
 ): { readonly site: CommandSite; readonly wrapperChain: readonly string[] } {
   const resolution = resolveArgv0(site, {
+    dialect: "bash",
     transparentWrappers: wrappers,
     embeddedCommandInterpreters: DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
   });
@@ -306,7 +307,7 @@ export function buildRuleContexts(
     throw error;
   }
   try {
-    const inventory = enumerateCommands(tree);
+    const inventory = enumerateCommands(tree, { dialect: "bash" });
     const sites = inventory.commands.map((site, index) =>
       project(site, index, options, wrappers),
     );
