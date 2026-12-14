@@ -18,7 +18,8 @@ each compiled expression with the [evaluator](../matching.md#the-evaluator) over
 command produces.
 
 The sources import `expr` from `@mike-north/celscript-core`. The Git rule imports `matches`
-from `@mike-north/celscript-core/builtins`. Both are celscript authoring dependencies.
+from `@mike-north/celscript-core/builtins`. The bundled compiler supplies the `matches` declaration through the
+[documented compile call](../matching.md#compiling-a-rule).
 
 Every command below runs in `/work/widgets`, the root of a git checkout, unless it says otherwise.
 "Matches" means the predicate is true for at least one command site.
@@ -72,8 +73,7 @@ command-steering [git-no-verify] could not be checked (a word is longer than 4,0
 Not run. Git hooks must not be bypassed. …
 ```
 
-`git commit -F - <<'EOF'` with the message in the heredoc then passes, because a heredoc body is
-data, not a word.
+`git commit -F - <<'EOF'` with the message in the heredoc then passes, because that heredoc has a quoted delimiter and its body is literal data.
 
 What the predicate still does not see: a hooks path set persistently with `git config`, a
 `core.hooksPath` setting with different letter case, attached to `-c` in the same word, or passed
@@ -84,15 +84,15 @@ through `--config-env`, the `GIT_CONFIG_*` environment variables, and a git alia
 
 A project-scope block that allows a justified retry.
 
-| Command                                                                                                                                                                          | Matches | Decision                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
-| `gh api repos/acme/widgets/actions/permissions`                                                                                                                                  | yes     | `block`, with the retry form                     |
-| `gh api graphql -f query='{ viewer { login } }'`                                                                                                                                 | yes     | `block`                                          |
-| `# command-steering:justify project/gh-api-intent -- No available tool exposes this repository Actions permission setting.` then `gh api repos/acme/widgets/actions/permissions` | yes     | `continue`: justified on the first attempt       |
-| `# command-steering:justify project/gh-api-intent -- <reason>` then `gh api repos/acme/widgets/actions/permissions`                                                              | yes     | `block`: a placeholder reason is ignored         |
-| `echo "never use gh api for this"`                                                                                                                                               | no      | `continue`: the words are one argument of `echo` |
-| `cat > notes.md <<'EOF'` with a heredoc line `gh api repos/o/r/pulls/1/comments`                                                                                                 | no      | `continue`: heredoc data is not a command site   |
-| `gh pr view 5`                                                                                                                                                                   | no      | `continue`                                       |
+| Command                                                                                                                                                                          | Matches | Decision                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------- |
+| `gh api repos/acme/widgets/actions/permissions`                                                                                                                                  | yes     | `block`, with the retry form                            |
+| `gh api graphql -f query='{ viewer { login } }'`                                                                                                                                 | yes     | `block`                                                 |
+| `# command-steering:justify project/gh-api-intent -- No available tool exposes this repository Actions permission setting.` then `gh api repos/acme/widgets/actions/permissions` | yes     | `continue`: justified on the first attempt              |
+| `# command-steering:justify project/gh-api-intent -- <reason>` then `gh api repos/acme/widgets/actions/permissions`                                                              | yes     | `block`: a placeholder reason is ignored                |
+| `echo "never use gh api for this"`                                                                                                                                               | no      | `continue`: the words are one argument of `echo`        |
+| `cat > notes.md <<'EOF'` with a heredoc line `gh api repos/o/r/pulls/1/comments`                                                                                                 | no      | `continue`: the quoted delimiter makes the body literal |
+| `gh pr view 5`                                                                                                                                                                   | no      | `continue`                                              |
 
 The agent sees, for the first command:
 

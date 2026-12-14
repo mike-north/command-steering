@@ -94,14 +94,15 @@ Patterns, timed in plain V8 on one word, best of five runs:
 | Pattern and word                                                        | 1,024 characters | 4,096 characters |
 | ----------------------------------------------------------------------- | ---------------- | ---------------- |
 | `^-?[a-z]?[a-z]?n*x` (branching factor 8) over `n…`                     | 4.3 µs           | 12.9 µs          |
-| `^(?:ab\|cd)?[a-n]?[a-n]?[a-n]?n*x` (branching factor 32) over `n…`     | 7.8 µs           | 25.6 µs          |
 | `^-[a-zA-Z]*n[a-zA-Z]*$`, two overlapping unbounded quantifiers, `-n…!` | 443 µs           | 6.94 ms          |
 | unanchored `a*b` over `a…`                                              | 0.64 ms          | 8.27 ms          |
 | unanchored `[a-z]*[0-9]*!` over `a…`                                    | 0.62 ms          | 20.5 ms          |
 
-The first two are inside the [pattern subset](matching.md#regular-expressions): 0.8–1.6 µs per unit
-of branching factor on 4,096 characters. The last three are outside it, and grow with the square of
-the word's length.
+The v1 [pattern subset](matching.md#regular-expressions) caps the branching factor at **16**.
+For example, `^(?:ab|cd)?[a-n]?[a-n]?n*x` has factor 16. The original stress test used one
+more optional `[a-n]?`, giving factor 32. That out-of-subset pattern measured 7.8 µs and
+25.6 µs at the two lengths. The last three rows also fall outside the subset, and their
+measured cost grows with the square of the word's length.
 
 Further runs on the same machine, Node and cel-js version, timed per evaluation over repeated runs
 after warmup, for the [cost estimate](matching.md#cost) and the

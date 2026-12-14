@@ -14,7 +14,8 @@ loads, transpiles or runs a celscript source at decision time.
 The engine evaluates every predicate in one fixed CEL environment:
 
 - **Variables:** `site`, `commands`, `uncertainties`, `cwd`, `environment` and `truncated`, typed as in the
-  [rule context](rule-context.md) for the context version the rule file declares.
+  [rule context](rule-context.md) for the context version the rule file declares. Registration
+  applies a [schema-driven type check](registration.md#context-type-check) to both authored forms.
 - **Standard functions and macros:** CEL operators, `size`, `in`, `has`, `all`, `exists`,
   `exists_one`, `map`, `filter`, and type conversions admitted by the
   [conformance gate](#conformance-gate). The string overloads are specified below.
@@ -96,11 +97,11 @@ units (`cel/cost`). The estimate is the sum over the expression of:
 
 The budget comes from measurements in the [appendix](appendix-evaluator-measurements.md#iteration-cost).
 One comprehension iteration took 0.11–0.21 µs at the sizes these bounds allow, and 0.76 µs at a
-million iterations. String functions over 4,096-character words took under 0.5 µs a call, and a
-pattern inside the subset took 0.8–1.6 µs per unit of branching factor on a 4,096-character word,
-which is why a `matches` call is charged twice its branching factor. Taking one unit as 1 µs, more
-than the slowest of these per unit charged, 4,000 units is at most about 4 ms, under the 5 ms
-[deadline](#isolation-and-deadline):
+million iterations. String functions over 4,096-character words took under 0.5 µs per call.
+The measured factor-8 and factor-32 patterns took 0.8–1.6 µs per unit on a 4,096-character
+word. The v1 cap is 16, and a `matches` call is charged twice its branching factor. At the
+estimated 1 µs per cost unit, 4,000 units take about 4 ms, leaving 1 ms under the
+[predicate attempt deadline](#isolation-and-deadline).
 
 | Predicate shape                                                                  | Estimate                    | Result  |
 | -------------------------------------------------------------------------------- | --------------------------- | ------- |
@@ -195,8 +196,35 @@ The source file carries the predicate only. The rule's name, action and message 
 Compiling turns a celscript source and a rule file without a predicate into a complete rule file.
 The steps, in order:
 
-1. Compile the source with the celscript compiler, declaring no extension packs
-   (`compile(source, { fileName, packs: [] })`).
+1. Compile with the bundled celscript compiler in its Node host, with an absolute source
+   filename and no extension packs. Supply the declaration for the supported `matches` helper
+   at the virtual builtins-module path beside the source. Other relative type imports resolve
+   from the source file's directory. The bundled command uses this call, with `join` and
+   `dirname` from `node:path`:
+
+   ```ts
+   const builtins = join(
+     dirname(fileName),
+     "node_modules",
+     "@mike-north",
+     "celscript-core",
+     "builtins.d.ts",
+   );
+   const result = compile(source, {
+     fileName,
+     host: "node",
+     packs: [],
+     additionalFiles: {
+       [builtins]:
+         "export declare function matches(input: string, pattern: string): boolean;",
+     },
+   });
+   ```
+
+   The compiler's synthetic core declaration supplies `expr`. The virtual declaration supplies
+   the builtins subpath used by the [Git example](examples/README.md#git-no-verify). This compiles
+   without installing the core package in the rule source tree.
+
 2. Stop on any diagnostic of severity `error`. Stop unless there is exactly one compiled zone and
    its `cel` is a string. Stop if the zone lists any required pack.
 3. Write the zone's `cel` string to `predicate.cel`, the context version to `predicate.context`,
@@ -244,7 +272,7 @@ the WebAssembly evaluator took several hundred milliseconds.
 ### Conformance gate
 
 CI runs every supported construct against the production-configured cel-js evaluator and the
-cel-go oracle over the same contexts. Values and evaluation failure behavior must agree.
+cel-go oracle over the same [typed contexts](#typed-oracle-input). Values and evaluation failure behavior must agree.
 Excluded constructs are checked for refusal by `validate`. A change to the evaluator, its local
 patches, the oracle or the bundled compiler requires the gate to pass again.
 
@@ -298,6 +326,28 @@ The evaluator supplies missing overloads for global `matches`, counted `replace`
 before the gate runs. The gate checks the known literal int/double comparison difference as a
 validation refusal (`cel/unsupported`).
 
+### Typed oracle input
+
+The [production context](rule-context.md#cel-integer-facts) gives cel-js signed CEL integers
+for schema integer fields. The oracle must receive the same CEL values. Its input path uses
+typed JSON solely for the development conformance gate. Encode each schema integer as a
+tagged decimal string, for example `{"@type":"int","value":"1"}`. Encode it wherever it
+occurs in the context, including lists and nested construct frames. The oracle input adapter
+checks the type tag and signed 64-bit decimal range, and decodes directly to CEL `int` (or
+Go `int64` in the activation). It rejects untagged numbers at integer fields. Other context
+values keep their ordinary JSON shape. This encoding does not change the rule context schema.
+
+On celscript main, `cel-eval-go` passes ordinary `json.Unmarshal` output from
+`map[string]any` to evaluation. Untyped JSON numbers arrive as `float64`, and the existing
+tagged bytes output is not an input decoder. The celscript oracle path
+[needs typed input support](open-questions.md#follow-up) before it can satisfy the gate.
+
+Include a fixture with `site.index`, `site.assignments`, and a pipeline frame's `stage`.
+In a harness probe, verify that `type(fact) == int` and integer arithmetic give identical
+results in both evaluators. Exercise the fields in `commands` and in nested frames as well. Compare CEL
+values, including the result type where relevant, before any JSON output can erase a
+numeric type distinction.
+
 ### Known evaluator issues
 
 The cel-js issue tracker had 10 open issues when this draft was written. These are the ones that
@@ -336,15 +386,23 @@ interrupted from the same thread. **Proposed default:**
 - the engine sends a decision's facts to the worker once per decision, not once per evaluation,
   and names the site each evaluation is for. Copying the largest context the bounds allow took a
   median of 12 ms with 4,096-character words, so transfer is never charged to an evaluation;
-- each evaluation has a deadline of **5 ms**, measured by the main thread from when the worker
-  acknowledges that it holds the decision's facts;
-- when an evaluation passes its deadline, the engine abandons and terminates that worker, starts
-  using a spare worker it keeps ready (sending it the facts first), and starts a new spare;
-- the evaluation that timed out is retried once in the new worker. The decision record notes the
-  retry (`retried: true`). Only when the retry also passes its deadline is the rule
-  [unchecked](evaluation.md#unchecked-rules) for that site, with outcome `timeout`;
-- the remaining candidates are evaluated in the new worker while the [engine budget](evaluation.md#deadline)
-  lasts.
+- each predicate attempt, including a window or retry, gets **5 ms** on a shared
+  monotonic clock from the start of that attempt. The engine sends the attempt ID and
+  the decision deadline. The worker reports the attempt ID and start time immediately
+  before evaluating the predicate. The main thread enforces that
+  attempt's deadline. The acknowledgement of context receipt starts no attempt timer;
+- a worker starts an attempt only if its full 5 ms still fits in the remaining decision
+  budget. Context transfer and waiting for a worker count against the decision budget.
+  If the attempt cannot start with the full interval available, record `not-evaluated`;
+- on timeout, the engine terminates the worker and transfers the facts to a spare. Retry
+  the timed-out attempt once, with a fresh 5 ms, if that interval fits. Record
+  `retried: true` when the retry starts. A second timeout leaves the site
+  [unchecked](evaluation.md#unchecked-rules) with outcome `timeout`;
+- the remaining candidates run while the [engine budget](evaluation.md#deadline) lasts.
+
+For example, if facts arrive at 10 ms into the decision and a later window starts at
+40 ms, that window's deadline is 45 ms. A window waiting to start at 97 ms of the
+100 ms live budget is left `not-evaluated`.
 
 The [cost estimate](#cost) keeps a validated predicate's typical run under the deadline over the
 largest context the bounds allow. A single slow run, from garbage collection or a loaded machine,

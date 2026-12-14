@@ -17,31 +17,61 @@ checked against (`predicate.context`). The JSON Schema is
 
 ## How the context is built
 
-For one decision, the engine:
+For one decision, the engine parses with sh-ast in the Bash variant, with comments retained.
+It passes the same dialect to command inventory and argument resolution:
 
-1. parses the command with sh-ast (`parseSync`, Bash variant, `KeepComments: true`);
-2. calls sh-analysis `enumerateCommands` on the syntax tree;
-3. calls sh-analysis `resolveArgv0` on every command site, with sh-analysis's default embedded
-   command interpreter table (`DEFAULT_EMBEDDED_COMMAND_INTERPRETERS`) and a wrapper table made of
-   sh-analysis's `DEFAULT_TRANSPARENT_WRAPPERS` followed by the [custom wrappers](#custom-wrappers);
-4. projects each site into a `CommandSite` below, without adding analysis of its own, and applies
-   the [bounds](#bounds);
-5. adds the [environment facts](#environment-facts);
-6. evaluates candidates with the current site as `site`. Every site is eligible, including sites
-   outside the bounded `commands` list. The [pipeline](evaluation.md#pipeline) sets evaluation
-   order and budgets.
+```ts
+const tree = parseSync(command, { Variant: LangBash, KeepComments: true });
+const inventory = enumerateCommands(tree, { dialect: "bash" });
+for (const site of inventory.commands) {
+  const resolution = resolveArgv0(site, {
+    dialect: "bash",
+    embeddedCommandInterpreters: DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
+    transparentWrappers: [...DEFAULT_TRANSPARENT_WRAPPERS, ...customWrappers],
+  });
+  // Project the site and resolution into the fields below.
+}
+```
+
+Bash-aware inventory preserves the uncertainty Bash needs. For example, the argument
+`$'é'` in `printf '%s\n' $'é'` is non-static with reason `locale`. This reflects Bash's
+locale-dependent treatment of that word.
+
+The engine projects the full inventory in sh-analysis order and adds the
+[environment facts](#environment-facts). Every inventoried site is available as the current
+`site` for candidate evaluation, even when the [bounds](#bounds) cut an entry from
+`commands`. The [pipeline](evaluation.md#pipeline) sets evaluation order, eligibility, and
+budgets.
 
 Every field is either a sh-analysis fact copied as is, a projection of sh-analysis facts that is
 defined exactly in the table below, or an environment fact. If parsing or analysis fails (a sh-ast
 parse error, `ShAnalyzeMaxDepthError`, `ShAnalyzeResourceError`), there is no context and no rule
 is evaluated; the input is [unanalyzable](evaluation.md#unanalyzable-input).
 
-A word inside a quoted string, a heredoc body or a comment is not a command site, so no rule can
-match it. `printf '%s\n' 'sudo rm -rf /'` has one command site, `printf`.
+Literal text in quotes, comments, and heredocs does not make a command site. Command
+substitutions in double quotes or expanding heredocs do make sites, with a `cmdSubst`
+frame. A heredoc with a quoted delimiter treats its body literally. For example:
+
+```sh
+printf '%s\n' "$(uname)"
+cat <<EOF_EXPANDING
+$(date)
+EOF_EXPANDING
+cat <<'EOF_LITERAL'
+$(date)
+EOF_LITERAL
+```
+
+In source order the inventory contains `printf`, `uname`, `cat`, `date`, and `cat`.
+The `uname` and the first `date` have a `cmdSubst` frame. A rule anchored on
+`site.name == "date"` is a candidate for the expanding heredoc's substitution.
+The final heredoc adds no site for its literal body.
 
 ## Type
 
-celscript authors import this type; hand-written CEL sees the same shape as dynamic maps and lists.
+Celscript authors import this type. The evaluator represents the records and lists as CEL maps
+and lists. Registration [checks their fields and operand types structurally](registration.md#context-type-check)
+for both celscript output and hand-written CEL.
 
 ```ts
 /**
@@ -138,17 +168,17 @@ export type Context = {
 | Field                     | Source                                                                                                                                                                                                                                                                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `site`                    | The command site this evaluation is about. Its index also identifies its entry in `commands` when that list includes it.                                                                                                                                                                                                        |
-| `commands`                | `enumerateCommands(tree).commands`, in sh-analysis order, each projected as below.                                                                                                                                                                                                                                              |
-| `uncertainties`           | `enumerateCommands(tree).uncertainties`, without the syntax `node`. A non-empty list means the inventory may be incomplete.                                                                                                                                                                                                     |
+| `commands`                | `inventory.commands`, in sh-analysis order, each projected as below.                                                                                                                                                                                                                                                            |
+| `uncertainties`           | `inventory.uncertainties`, without the syntax `node`. A non-empty list means the inventory may be incomplete.                                                                                                                                                                                                                   |
 | `cwd`                     | The working directory the host reports in the hook payload, as an absolute path, or `null` when the host reports none. It is not tracked through `cd`, `pushd` or `popd` in the input.                                                                                                                                          |
 | `environment`             | The [environment facts](#environment-facts).                                                                                                                                                                                                                                                                                    |
-| `CommandSite.index`       | The site's position in `commands`, from 0.                                                                                                                                                                                                                                                                                      |
-| `CommandSite.effective`   | `resolveArgv0(site).effective`.                                                                                                                                                                                                                                                                                                 |
+| `CommandSite.index`       | The site's position in the full inventory, from 0.                                                                                                                                                                                                                                                                              |
+| `CommandSite.effective`   | `resolution.effective`.                                                                                                                                                                                                                                                                                                         |
 | `CommandSite.name`        | When `effective` is static: the part of its `text` after the last `/`, or the whole text when it has none. Otherwise `null`. For `git` and `/usr/bin/git`, `"git"`. This is how sh-analysis itself names wrappers; nothing checks that the file exists. It is computed from the full text, before any [bound](#bounds) applies. |
-| `CommandSite.wrappers`    | The `text` of every entry of `resolveArgv0(site).chain` except the last. Each entry is a static word, including any path. For `sudo -u deploy env make`, `["sudo", "env"]`. The final entry is always represented by `effective`, even when it is a configured wrapper.                                                         |
+| `CommandSite.wrappers`    | The `text` of every entry of `resolution.chain` except the last. Each entry is a static word, including any path. For `sudo -u deploy env make`, `["sudo", "env"]`. The final entry is always represented by `effective`, even when it is a configured wrapper.                                                                 |
 | `CommandSite.args`        | When `effective` is static: `argv` after the effective command word, that is `argv.slice(chainIndices[chainIndices.length - 1] + 1)`. When `effective` is not static: the empty list. For `sudo -u deploy gh api user`, `[api, user]`. Wrapper flags and operands are never in `args`.                                          |
 | `CommandSite.argv`        | `site.argv`: every word of the simple command, wrappers included.                                                                                                                                                                                                                                                               |
-| `CommandSite.assignments` | `resolveArgv0(site).assignmentsSkipped`: the number of `NAME=value` assignments before the command. Names and values are not in the fact model.                                                                                                                                                                                 |
+| `CommandSite.assignments` | `resolution.assignmentsSkipped`: the number of `NAME=value` assignments before the command. Names and values are not in the fact model.                                                                                                                                                                                         |
 | `CommandSite.context`     | `site.context`, with function `names` projected as described below.                                                                                                                                                                                                                                                             |
 | `CommandSite.truncated`   | Whether this site is [cut](#bounds) for the predicate being evaluated.                                                                                                                                                                                                                                                          |
 | `truncated`               | Whether a [bound](#bounds) cut a top-level list or an uncertainty construct.                                                                                                                                                                                                                                                    |
@@ -169,6 +199,14 @@ position. An empty name list stays empty. The same projection applies to constru
 Every field of the selected object variant is present. Unknown nullable fields use `null`.
 `Word` and `Effective` have either `text` or `reason`, selected by `static`. A construct has
 only the fields for its `kind`. Test the discriminant before reading a variant field.
+
+### CEL integer facts
+
+`site.index`, `site.assignments`, and each pipeline frame's `stage` are CEL `int` values.
+This applies at every occurrence, including sites in `commands` and frames in uncertainty
+contexts. TypeScript uses `number` for these counts and indices, and the JSON Schema uses
+`integer`. The production adapter supplies signed integer values to cel-js using JavaScript
+`bigint`. The [oracle adapter](matching.md#typed-oracle-input) passes the same CEL types.
 
 ## Keys never come from the command
 
@@ -341,7 +379,7 @@ because a custom wrapper is an executable, never a shell builtin. Custom wrapper
 sh-analysis's defaults. Any entry whose name or basename equals a name from the default wrapper
 or interpreter tables is refused under the [registration check](registration.md#reserved-default-names)
 in both user and local settings. Local entries are added to user entries. `validate` and the engine use the same
-configured table. The validation report and decision record identify it by digest.
+configured table. The validation report and decision record identify an available table by digest.
 
 ## Writing predicates against it
 

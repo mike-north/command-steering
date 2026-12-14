@@ -27,8 +27,14 @@
         "version": { "type": "string", "minLength": 1 },
         "ruleFileVersion": { "type": "integer", "minimum": 1 },
         "contextVersion": { "type": "integer", "minimum": 1 },
-        "wrapperTable": { "$ref": "#/$defs/fileDigest" }
-      }
+        "wrapperTable": {
+          "anyOf": [{ "$ref": "#/$defs/fileDigest" }, { "type": "null" }]
+        },
+        "wrapperTableUnavailableReason": { "const": "settings-invalid" }
+      },
+      "if": { "properties": { "wrapperTable": { "type": "null" } } },
+      "then": { "required": ["wrapperTableUnavailableReason"] },
+      "else": { "not": { "required": ["wrapperTableUnavailableReason"] } }
     },
     "construct": {
       "description": "A projected construct. A function frame records a placeholder for each name.",
@@ -230,7 +236,10 @@
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
-        "engine": { "$ref": "#/$defs/engine" },
+        "engine": {
+          "$ref": "#/$defs/engine",
+          "properties": { "wrapperTable": { "$ref": "#/$defs/fileDigest" } }
+        },
         "host": {
           "type": "object",
           "required": ["name", "surface", "session", "event"],

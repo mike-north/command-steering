@@ -112,16 +112,40 @@ a scope's root.
 
 Every check is pass or fail. There are no warnings: a file either loads or is refused.
 
-| Check             | Codes                                                                                                                                                                     | Fails when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| File              | `file/unreadable`, `file/too-large`, `file/encoding`, `file/json`, `file/duplicate-key`, `file/name`                                                                      | The file can't be read, exceeds 64 KiB, isn't UTF-8 without a byte order mark, isn't one JSON value, repeats an object key, or its name doesn't match the pattern.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Schema            | `schema/version`, `schema/invalid`, `schema/name-mismatch`                                                                                                                | `schemaVersion` is unsupported; the document doesn't validate against that version's JSON Schema; `name` differs from the file name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Predicate         | `cel/context-version`, `cel/parse`, `cel/type`, `cel/result-type`, `cel/function`, `cel/limit`, `cel/cost`, `cel/pattern`, `cel/unsupported`, `cel/raises`, `cel/binding` | The context version is unsupported; the CEL doesn't parse; it doesn't type-check against that context version; its result isn't `bool`; it calls a function outside the [environment](matching.md#the-cel-environment); it exceeds a [limit](matching.md#limits); its estimated [cost](matching.md#cost) is over budget; a `matches` pattern is not a literal in the [allowed subset](matching.md#regular-expressions); it uses a construct the evaluator is [known to mishandle](matching.md#known-evaluator-issues); it raises an error over the [synthetic corpus](#synthetic-corpus); or it binds a reserved context name. |
-| Anchoring         | `anchor/missing`                                                                                                                                                          | The predicate can be true for a site without fixing which command the site runs (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Wrapper-awareness | `wrapper/argv-index`                                                                                                                                                      | The predicate reads `argv` by a constant index (`site.argv[1]`, `commands[0].argv[0]`). Use `args`, `name` or `wrappers` for a position or identity that is independent of additional wrappers. Both effective and wrapper anchors are allowed for names in the configured wrapper table.                                                                                                                                                                                                                                                                                                                                      |
-| Action            | `action/template-argsfrom`, `action/template-text`, `action/block-exit`                                                                                                   | A template uses `argsFrom` more than once; a literal word contains NUL or a line break; or a block names no exit besides a `suggestion` ([block](rule-file.md#block)). The schema rejects all three too; `validate` reports them with these codes instead of `schema/invalid`.                                                                                                                                                                                                                                                                                                                                                 |
-| Requirements      | `requires/path`                                                                                                                                                           | A required tool or registry path is not absolute, `~/`-relative, or (in project and local scope only) relative to the project root.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Settings          | `settings/scope`, `settings/invalid`, `settings/wrapper-default`                                                                                                          | A settings file exists in project scope; it doesn't validate against the [settings schema](schemas/settings.v1.schema.json) or its scope's allowed fields; or any custom wrapper name or basename [collides with a reserved name](#reserved-default-names).                                                                                                                                                                                                                                                                                                                                                                    |
+| Check             | Codes                                                                                                                                                                     | Fails when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| File              | `file/unreadable`, `file/too-large`, `file/encoding`, `file/json`, `file/duplicate-key`, `file/name`                                                                      | The file can't be read, exceeds 64 KiB, isn't UTF-8 without a byte order mark, isn't one JSON value, repeats an object key, or its name doesn't match the pattern.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Schema            | `schema/version`, `schema/invalid`, `schema/name-mismatch`                                                                                                                | `schemaVersion` is unsupported; the document doesn't validate against that version's JSON Schema; `name` differs from the file name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Predicate         | `cel/context-version`, `cel/parse`, `cel/type`, `cel/result-type`, `cel/function`, `cel/limit`, `cel/cost`, `cel/pattern`, `cel/unsupported`, `cel/raises`, `cel/binding` | The context version is unsupported; the CEL doesn't parse; it fails the [context type check](#context-type-check); its result isn't `bool`; it calls a function outside the [environment](matching.md#the-cel-environment); it exceeds a [limit](matching.md#limits); its estimated [cost](matching.md#cost) is over budget; a `matches` pattern is not a literal in the [allowed subset](matching.md#regular-expressions); it uses a construct the evaluator is [known to mishandle](matching.md#known-evaluator-issues); it raises an error over the [synthetic corpus](#synthetic-corpus); or it binds a reserved context name. |
+| Anchoring         | `anchor/missing`                                                                                                                                                          | The predicate can be true for a site without fixing which command the site runs (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Wrapper-awareness | `wrapper/argv-index`                                                                                                                                                      | The predicate reads `argv` by a constant index (`site.argv[1]`, `commands[0].argv[0]`). Use `args`, `name` or `wrappers` for a position or identity that is independent of additional wrappers. Both effective and wrapper anchors are allowed for names in the configured wrapper table.                                                                                                                                                                                                                                                                                                                                          |
+| Action            | `action/template-argsfrom`, `action/template-text`, `action/block-exit`                                                                                                   | A template uses `argsFrom` more than once; a literal word contains NUL or a line break; or a block names no exit besides a `suggestion` ([block](rule-file.md#block)). The schema rejects all three too; `validate` reports them with these codes instead of `schema/invalid`.                                                                                                                                                                                                                                                                                                                                                     |
+| Requirements      | `requires/path`                                                                                                                                                           | A required tool or registry path is not absolute, `~/`-relative, or (in project and local scope only) relative to the project root.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Settings          | `settings/scope`, `settings/invalid`, `settings/wrapper-default`                                                                                                          | A settings file exists in project scope; it doesn't validate against the [settings schema](schemas/settings.v1.schema.json) or its scope's allowed fields; or any custom wrapper name or basename [collides with a reserved name](#reserved-default-names).                                                                                                                                                                                                                                                                                                                                                                        |
+
+#### Context type check
+
+Before evaluating the synthetic corpus, check the expanded CEL syntax tree against the
+declared version of the [context schema](schemas/rule-context.v1.schema.json). The validator
+tracks the schema type of each context-derived receiver through field selections, list
+indexes, local bindings, conditional branches, and macro element variables. It checks each
+field selection, including the presence test represented by an expanded `has()` macro.
+A field on a context record must be declared in an applicable schema variant. A subscript on
+a context record must have a literal string key and is checked as a field selection. A
+subscript on a list must have a CEL `int` index. A context-derived receiver whose schema type
+cannot be established is refused at its use site.
+
+Map schema primitives to CEL types, with `integer` as `int` and `number` as `double`.
+A schema `enum` or `const` retains the CEL primitive type of each listed value.
+Check operand and result types against the supported CEL overloads using these types and the
+CEL types of local values. A field declared on just one variant remains subject to that
+variant's discriminant and the synthetic error check. Dynamic maps at runtime do not waive
+either check.
+
+For example, a rule with predicate
+`site.name == "git" && has(site.typographicalError)` is refused with `cel/type` at
+`/predicate/cel`. `CommandSite` has no `typographicalError` field. A string index such as
+`site.args["0"]` is refused with the same code because `args` is a list.
 
 #### Reserved default names
 
@@ -170,7 +194,9 @@ operand; a disjunction (`||`) whose operands are all anchored; a conditional `c 
 branches are both anchored; a checked `cel.bind(v, init, body)` expansion with an anchored body; or the literal `false`.
 Nothing else is anchored. The anchors of a rule are reported by `validate`, with its estimated
 [cost](matching.md#cost) and whether the predicate reads `commands` or `uncertainties`, which
-helps determine [truncation safety](rule-context.md#bounds).
+helps determine [truncation safety](rule-context.md#bounds). Anchor values can be empty strings.
+For example, sh-analysis reports an empty static effective name for the input `''`, and
+`site.name == ""` anchors on that name.
 
 `site.name == "gh" && size(site.args) >= 1` is anchored on `gh`. `site.args.exists(a, a.static && a.text == "api")` is not anchored, and is refused.
 
@@ -179,8 +205,8 @@ helps determine [truncation safety](rule-context.md#bounds).
 Compute a dependency set from the checked, expanded predicate before caching its validation
 result. A reference to the context variable `cwd` adds that fact. A direct field selection or
 literal-key subscript on the context variable `environment` adds the named field. Any other
-use of the environment object, including passing it to a binding or a computed-key subscript,
-adds all three fields. Take the union across all branches and macro bodies. Reserved context
+use of the environment object, including passing it to a binding, adds all three fields. The context type check refuses
+computed-key subscripts on the object. Take the union across all branches and macro bodies. Reserved context
 names keep this check independent of local bindings. This is a conservative structural check,
 so the set includes any fact a predicate could read. At evaluation, the
 [environment eligibility check](rule-context.md#environment-facts) uses that set before running
@@ -231,6 +257,65 @@ file with its scope, status, rule name, anchors, estimated cost, whether the pre
 with the entry that sets it. It also names the rule file, context and settings versions the engine
 supports, the digest of the wrapper table in force, and each scope's directory. Readiness and
 mode are reported for information; they never change a file's status or the exit code.
+
+If applicable settings are invalid, `engine.wrapperTable` is `null` and
+`engine.wrapperTableUnavailableReason` is `"settings-invalid"`. With a valid table, include
+its digest and omit the reason. An unavailable table is a configuration refusal, so
+`validate` reports the refused settings and exits 1. If a rule cannot be validated without
+that table, report it as refused with `settings/wrapper-table-unavailable`.
+
+```json
+{
+  "reportVersion": 1,
+  "engine": {
+    "version": "0.1.0",
+    "ruleFileVersions": [1],
+    "contextVersions": [1],
+    "settingsVersions": [1],
+    "wrapperTable": null,
+    "wrapperTableUnavailableReason": "settings-invalid"
+  },
+  "scopes": {
+    "user": "/home/operator/.config/command-steering",
+    "project": null,
+    "local": null
+  },
+  "files": [
+    {
+      "path": "/home/operator/.config/command-steering/settings.json",
+      "scope": "user",
+      "kind": "settings",
+      "status": "refused",
+      "rule": null,
+      "anchors": [],
+      "cost": null,
+      "readsCommands": null,
+      "windowed": null,
+      "prefixSafe": null,
+      "mode": null,
+      "findings": [
+        {
+          "code": "settings/wrapper-default",
+          "pointer": "/wrappers/0/names/0",
+          "message": "The name /usr/bin/env is reserved by a default table."
+        }
+      ],
+      "readiness": []
+    }
+  ],
+  "summary": {
+    "files": 1,
+    "loaded": 0,
+    "refused": 1
+  }
+}
+```
+
+A loaded rule anchored on `site.name == ""` has this entry in `anchors`:
+
+```json
+{ "kind": "name", "value": "" }
+```
 
 ### Exit codes
 

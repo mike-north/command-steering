@@ -202,5 +202,10 @@ Limits of this draft's design that are accepted for now, with what each costs.
 
 ## Follow-up
 
+- **Celscript dependency for typed oracle input.** The current `cel-eval-go` input path
+  unmarshals JSON numbers as `float64`. The [conformance gate](matching.md#typed-oracle-input)
+  requires the celscript oracle entry point to decode tagged signed integers into CEL
+  `int` before evaluation, including values inside lists and records.
+
 - The release workflow's build will need read access to GitHub Packages to fetch celscript at build
   time.

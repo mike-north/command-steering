@@ -207,13 +207,13 @@ microsecond, and a cold process with the evaluator at about 51 ms median.
 | Total deadline, from the shim starting to its output being written    | 300 ms |
 | The shim stops waiting for an answer, leaving the rest for output, at | 250 ms |
 | Engine budget, from receiving a request to sending its reply          | 100 ms |
-| Deadline for one predicate evaluation                                 | 5 ms   |
+| Deadline from the start of one predicate attempt, window or retry     | 5 ms   |
 | Separate shadow budget, starting after reply release                  | 100 ms |
 
 The total deadline is about four times the slowest measured normal path (daemon start, p95
 75 ms), leaving room for real analysis, rule evaluation and slower machines, and stays far below
 any host timeout the [integration guide](../integration-guide.md) shows. The engine checks its
-budget between evaluations, a worker deadline bounds each evaluation, and the shim's deadline is the
-backstop for the live reply. Shadow work uses its own deadline and may be skipped if running it
+budget before each attempt. A [worker attempt](matching.md#isolation-and-deadline) gets
+its full interval or is left `not-evaluated`. The shim deadline bounds the live reply. Shadow work uses its own deadline and may be skipped if running it
 would compete with live work. These budgets must be measured again with the real engine on
 supported lower-end machines before they become release gates.

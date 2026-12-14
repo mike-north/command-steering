@@ -291,19 +291,23 @@ persists.
     "version": "0.1.0",
     "ruleFileVersion": 1,
     "contextVersion": 1,
-    "wrapperTable": "sha256:3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c"
+    "wrapperTable": null,
+    "wrapperTableUnavailableReason": "settings-invalid"
   },
-  "scope": "project",
-  "path": "/work/widgets/.command-steering/rules/gh-raw.json",
+  "scope": "user",
+  "path": "/home/operator/.config/command-steering/settings.json",
   "file": "sha256:77c177c177c177c177c177c177c177c177c177c177c177c177c177c177c177c1",
-  "rule": "gh-raw",
+  "rule": null,
   "status": "refused",
-  "findings": ["anchor/missing"]
+  "findings": ["settings/wrapper-default"]
 }
 ```
 
 `file` is `null` when the bytes could not be read. `rule` is `null` when the name could not be
-read. `findings` lists distinct finding codes.
+read or the file is settings. `findings` lists distinct finding codes. Invalid applicable
+settings leave `engine.wrapperTable` null and supply the same reason as the
+[validation report](registration.md#output). A load record with an available table includes
+its digest and omits that reason. A decision record always uses an available table.
 
 ## Settings
 
@@ -363,3 +367,20 @@ commands.
 - **Neutral replies carry required failure explanations.** A fail-open verdict preserves
   ordinary permissions while the context explains which checks were incomplete. A recorded
   `continue` contribution distinguishes a justified block from an absent contribution.
+
+- **Inventory follows the parsed Bash program.** Passing the same dialect to both analysis
+  calls preserves locale and expansion uncertainty. Project every inventoried site before
+  bounding the predicate view so substitutions are eligible within quoted arguments and
+  expanding heredocs.
+- **Context references have structural types.** Schema-based selection and overload checks
+  reject misspelled fields even inside presence tests. The oracle requires a typed input path
+  so that context integers match production before a predicate runs.
+- **Each attempt gets its own timer.** An attempt starts only with a full interval remaining
+  in the decision budget. Transferring context and waiting for a worker consume the decision
+  budget without cutting an attempt short.
+- **Compilation supplies the supported builtins declaration.** A virtual declaration lets
+  the bundled compiler type-check the same Git rule source used in the examples without
+  requiring a separate package installation.
+- **Reports describe unavailable tables explicitly.** A null digest with a reason preserves
+  the settings refusal without implying a table was built. Empty anchor strings preserve
+  sh-analysis's static empty command word.
