@@ -117,7 +117,7 @@ Every check is pass or fail. There are no warnings: a file either loads or is re
 | File              | `file/unreadable`, `file/too-large`, `file/encoding`, `file/json`, `file/duplicate-key`, `file/name`                                                                      | The file can't be read, exceeds 64 KiB, isn't UTF-8 without a byte order mark, isn't one JSON value, repeats an object key, or its name doesn't match the pattern.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Schema            | `schema/version`, `schema/invalid`, `schema/name-mismatch`                                                                                                                | `schemaVersion` is unsupported; the document doesn't validate against that version's JSON Schema; `name` differs from the file name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Predicate         | `cel/context-version`, `cel/parse`, `cel/type`, `cel/result-type`, `cel/function`, `cel/limit`, `cel/cost`, `cel/pattern`, `cel/unsupported`, `cel/raises`, `cel/binding` | The context version is unsupported; the CEL doesn't parse; it fails the [context type check](#context-type-check); its result isn't `bool`; it calls a function outside the [environment](matching.md#the-cel-environment); it exceeds a [limit](matching.md#limits); its estimated [cost](matching.md#cost) is over budget; a `matches` pattern is not a literal in the [allowed subset](matching.md#regular-expressions); it uses a construct the evaluator is [known to mishandle](matching.md#known-evaluator-issues); it raises an error over the [synthetic corpus](#synthetic-corpus); or it binds a reserved context name. |
-| Anchoring         | `anchor/missing`                                                                                                                                                          | The predicate can be true for a site without fixing which command the site runs (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Anchoring         | `anchor/missing`, `anchor/reason`                                                                                                                                         | The predicate can be true without fixing the command identity, or a reason anchor uses a reason unavailable to full-fact candidate selection (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Wrapper-awareness | `wrapper/argv-index`                                                                                                                                                      | The predicate reads `argv` by a constant index (`site.argv[1]`, `commands[0].argv[0]`). Use `args`, `name` or `wrappers` for a position or identity that is independent of additional wrappers. Both effective and wrapper anchors are allowed for names in the configured wrapper table.                                                                                                                                                                                                                                                                                                                                          |
 | Action            | `action/template-argsfrom`, `action/template-text`, `action/block-exit`                                                                                                   | A template uses `argsFrom` more than once; a literal word contains NUL or a line break; or a block names no exit besides a `suggestion` ([block](rule-file.md#block)). The schema rejects all three too; `validate` reports them with these codes instead of `schema/invalid`.                                                                                                                                                                                                                                                                                                                                                     |
 | Requirements      | `requires/path`                                                                                                                                                           | A required tool or registry path is not absolute, `~/`-relative, or (in project and local scope only) relative to the project root.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -177,9 +177,16 @@ what makes a predicate unable to match every command. Anchor terms are:
 - `site.name in [<string literals>]`;
 - `site.effective.text == "<literal>"` and `site.effective.text in [<string literals>]`, for a
   command matched by its full path;
-- `site.effective.reason == "<literal>"`, for rules about commands steering can't see (for example
-  `"embedded-command"`);
+- `site.effective.reason == "<literal>"`, for an unresolved effective command. The literal must
+  be one of the full-fact reasons below;
 - `"<literal>" in site.wrappers`.
+
+Check every literal comparison of this reason-anchor form against the reasons that can occur
+in the builder's v1 candidate index: `expansion`, `tilde`, `glob`, `brace`, `locale`,
+`unsupported`, `unknown-flag`, `embedded-command`, and `ambiguous-assignment`.
+Refuse any other literal with `anchor/reason`, even if another term could anchor the
+predicate. For example, `site.effective.reason == "oversized"` names a bounded-view
+placeholder. `replacement-string` is a launcher-analysis reason, outside v1's inventory.
 
 Check the expanded CEL expression with lexical scopes, including `cel.bind` and the variables
 introduced by comprehensions. The binding names `site`, `commands`, `uncertainties`, `cwd`,
@@ -215,8 +222,9 @@ the predicate. No author-supplied null guard is required.
 #### Synthetic corpus
 
 An evaluation error leaves a rule [unchecked](evaluation.md#unchecked-rules), and its effect follows the [failure decision table](../glossary.md#fail-open--fail-closed). **Proposed default:** `validate` evaluates each predicate over a fixed synthetic
-corpus of contexts, with every site anchored on each of the rule's anchors, and refuses a predicate
-that raises an error for any of them (`cel/raises`). The corpus covers, at least:
+corpus of contexts, with every site anchored on each of the rule's anchors. Apply normal
+[bounded evaluation](rule-context.md#bounded-evaluation). Refuse a surviving CEL error as
+`cel/raises`. An unavailable observation follows the cut rule. The corpus covers, at least:
 
 - non-static words of every reason, in `args`, `argv` and `effective`;
 - empty `args`, `wrappers`, `context` and `uncertainties`, and a single-site `commands`;
@@ -233,8 +241,8 @@ and the gate's [conformance corpus](matching.md#conformance-gate) includes it.
 #### Window and prefix markers
 
 `validate` reports whether each predicate is [windowed](rule-context.md#windows) and
-[prefix-safe](rule-context.md#long-words), which decide whether a site with many words or a long
-word is cut for it.
+[prefix-safe](rule-context.md#long-words). These markers identify available proof operations
+for decisions on bounded words and lists.
 
 ### Output
 

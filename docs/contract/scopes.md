@@ -49,7 +49,8 @@ Render rule messages at the winning verdict. Keep lower contributions in the
   and its replacement can be offered, it is shown. When two or more contribute, every rewrite's
   message is shown and no replacement is offered; the command is still declined. **Proposed
   default.**
-- **`nudge`:** matching nudges provide advice as described in the [glossary](../glossary.md#nudge).
+- **`nudge`:** deliver every matching enforcing nudge's advice on each such decision, as
+  described in the [glossary](../glossary.md#nudge).
 
 Contributions are shown in a fixed order: by scope (local, project, user), then by rule name.
 

@@ -65,7 +65,8 @@ wording; the message does not repeat them.
 
 A [nudge](../glossary.md#nudge) resolves to allow and delivers model-visible advice for later
 commands while the request proceeds unchanged under ordinary host permissions. It never holds or
-blocks the request and grants no permission.
+blocks the request and grants no permission. Repeated matches contribute on every request.
+When `nudge` wins, the host reply includes each matched enforcing nudge's advice.
 
 | Field        | Required | Meaning                                                                                     |
 | ------------ | -------- | ------------------------------------------------------------------------------------------- |
@@ -156,14 +157,18 @@ command it runs. Each later part is one of:
 | `{ "argsFrom": n }` | `site.args[n]` and every later argument, as separate words. At most once. |
 | `{ "cwd": true }`   | The context's `cwd`.                                                      |
 
+Template references use the matched site's full words from the
+[builder result](rule-context.md#builder-api).
+
 A template may replace one plain, top-level simple call. The sh-ast tree must contain exactly one
 statement with that call and no other shell operations. Reject compound constructs, redirects,
 assignments, negation, backgrounding, and expansions within the call. Sh-analysis must report exactly one
 site, no uncertainties, full static words, and no peeled wrappers. A known `cwd` is required when
 the template uses it. Every referenced argument must exist and be static.
 
-Render the words with shell quoting and replace the call's source span using sh-ast positions.
-Keep all bytes outside that span. Reparse the **whole input** with sh-ast and compare both trees
+Render the words with shell quoting and replace the call's source span using the builder's
+sh-ast positions. Keep all bytes outside that span. Parse the **whole candidate** with sh-ast
+and compare its tree with the original builder's tree
 without source positions, treating only the replaced call as a hole. Everything outside that call,
 including comments, must agree. Reanalyze the candidate with sh-analysis. The replacement must
 still be one plain call, and its resolved outer `argv` must equal the rendered words exactly.

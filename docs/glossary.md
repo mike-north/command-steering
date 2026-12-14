@@ -161,10 +161,9 @@ The advice must reach the model. On Claude Code that means added context, since 
 
 A warning that expects the agent to stop and reconsider is a challenge; a silent change to the command is a rewrite; a question to a person is an ask. None is a nudge.
 
-**Proposed defaults:**
-
-- A repeated nudge is shown occasionally, not on every matching command.
-- An ignored nudge does not escalate automatically to a stronger outcome.
+A matched enforcing nudge contributes `nudge` every time. When `nudge` wins, the host reply
+includes the advice of each contributing nudge, including on repeated inputs. Earlier
+decisions and replies do not change the contribution or escalate it.
 
 ## Pause
 

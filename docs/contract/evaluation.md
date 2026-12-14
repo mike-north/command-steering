@@ -6,19 +6,19 @@ How one decision is made, from the command the host reports to the response the 
 
 1. **Resolve environment facts, then parse and analyze.** Establish the request's
    [environment facts](rule-context.md#environment-facts) and rule eligibility before shell
-   analysis. Build the command facts from sh-ast and sh-analysis. Handle failures as
-   [unanalyzable input](#unanalyzable-input).
-2. **Read justification markers** from the leading comments ([justification](#justification)).
+   analysis. Build the [full facts and initial bounded contexts](rule-context.md#builder-api)
+   from one parse and analysis. Handle failures as [unanalyzable input](#unanalyzable-input).
+2. **Read justification markers** from the builder's parse snapshot ([justification](#justification)).
 3. **Select enforcing candidates.** For each site, select eligible rules in `enforce` [mode](scopes.md#rule-modes)
    whose [anchors](registration.md#anchoring) include its command name, full effective command,
-   a wrapper, or the reason its effective command is unknown. Use the full facts before
-   [bounds](rule-context.md#bounds) apply, including the entire wrapper chain.
+   a wrapper, or the reason its effective command is unknown. Read these values from the
+   builder's full facts, including the entire wrapper chain.
 4. **Evaluate predicates** for those candidates in verdict order: deny over every site first,
    then block, rewrite and nudge. Each evaluation runs in a worker with a
-   [deadline](matching.md#isolation-and-deadline). Accept either boolean result only when the
-   predicate is [safe for all the bounds hit](rule-context.md#bounds) in that evaluation. Otherwise
-   the rule is [unchecked](#unchecked-rules) for that site. A rule matches when its predicate has
-   an accepted true result for at least one site.
+   [deadline](matching.md#isolation-and-deadline). Use [bounded evaluation](rule-context.md#bounded-evaluation)
+   to establish the same result as CEL on the full context, projecting any requested window from
+   the same builder result. Unavailable results and errors are [unchecked](#unchecked-rules) for
+   that site. A rule matches when its predicate has an accepted true result for at least one site.
 5. **Check readiness** of the tools each matched rule requires ([readiness](readiness.md)).
 6. **Apply justifications** to matched blocks.
 7. **Render suggestions and replacements**, and evaluate each rendered candidate using enforcing
@@ -88,7 +88,8 @@ These cases define the boundary of a justification.
 A rule offers a runnable command only when steering can stand behind it.
 
 1. **Render.** Apply the [template's whole-input checks](rule-file.md#command-templates). Use
-   the matched site's full static facts and require a known `cwd` when the template uses it.
+   the builder's full static facts, source and positions. Require a known `cwd` when the
+   template uses it. A distinct rendered candidate receives its own builder result.
 2. **Evaluate the candidate.** Evaluate the rendered command against enforcing rules in the same
    working directory. Apply no justification markers during this check. Offer it only when its
    verdict is `continue` or `nudge`. Evaluate one level deep, with candidate suggestions suppressed.
@@ -150,16 +151,16 @@ failure messages required by the failure decision table.
 
 **Proposed default:** the cause and remedy the message gives:
 
-| What was exceeded or failed                                        | Message cause and remedy                                                               |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| A word longer than 4,096 characters                                | "a word is longer than 4,096 characters; pass long text from a file or a heredoc"      |
-| More than 4,096 words, or more than 128 for a non-windowed rule    | "the command has more than N words; split it into smaller commands"                    |
-| More than 8 wrappers                                               | "the command has more than 8 wrappers; run it with fewer"                              |
-| More than 32 enclosing constructs                                  | "the command is nested more than 32 levels deep; flatten it"                           |
-| More than 64 commands or 16 uncertainties, for a rule reading them | "the input has more than 64 commands; split it"                                        |
-| `error`                                                            | "the rule failed while checking this command; report it to whoever maintains the rule" |
-| `timeout`                                                          | "checking took too long twice; retry the command"                                      |
-| `not-evaluated`                                                    | "steering ran out of time; retry the command, or split it if it is long"               |
+| What was exceeded or failed                                                       | Message cause and remedy                                                               |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| A word longer than 4,096 characters                                               | "a word is longer than 4,096 characters; pass long text from a file or a heredoc"      |
+| A demanded word beyond the 4,096-word window limit or the ordinary 128-word limit | "the command has more than N words; split it into smaller commands"                    |
+| More than 8 wrappers                                                              | "the command has more than 8 wrappers; run it with fewer"                              |
+| More than 32 enclosing constructs                                                 | "the command is nested more than 32 levels deep; flatten it"                           |
+| More than 64 commands or 16 uncertainties, for a rule reading them                | "the input has more than 64 commands; split it"                                        |
+| `error`                                                                           | "the rule failed while checking this command; report it to whoever maintains the rule" |
+| `timeout`                                                                         | "checking took too long twice; retry the command"                                      |
+| `not-evaluated`                                                                   | "steering ran out of time; retry the command, or split it if it is long"               |
 
 ## Unanalyzable input
 
