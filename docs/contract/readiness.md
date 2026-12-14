@@ -83,8 +83,8 @@ is recorded as such, never flattened into `unverified`.
 A file is hashed at most once per decision, however many rules require it. Readiness checks run
 inside the [engine budget](evaluation.md#deadline); a check the budget cuts short leaves the file
 `unverified`, and the rule is then [unchecked](evaluation.md#unchecked-rules) (`not-evaluated`),
-not "not ready", because a large command can spend the budget. The engine's [rule cache](matching.md#rule-cache) detects changed rule files the same
-way, by `stat` first and content hash second.
+not "not ready", because a large command can spend the budget. The
+[rule cache](matching.md#rule-cache) has a separate validation key.
 
 ## The accepted window
 

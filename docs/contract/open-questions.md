@@ -55,23 +55,23 @@ an open contract question.
 
 ## Which existing hooks this contract can express
 
-| Hook, by what it does                                                                     | Under this contract                                                                                                                                                                             |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Denies skipping git hooks                                                                 | Yes: [`git-no-verify`](examples/git-no-verify/git-no-verify.json).                                                                                                                              |
-| Denies ripgrep's preprocessor and hostname-program flags                                  | Yes: a `deny` anchored on `rg`, testing `args` for the flags and their `=` forms. Its message must not call steering a security boundary.                                                       |
-| Advises before risky cargo commands (publish, install, add, update, bench, nightly)       | Yes: one nudge per command, like [`cargo-publish-check`](examples/cargo-publish-check/cargo-publish-check.json). Several can match one command; see [nudge](../glossary.md#nudge) for delivery. |
-| Blocks `gh api` unless justified                                                          | Yes: [`gh-api-intent`](examples/gh-api-intent/gh-api-intent.json).                                                                                                                              |
-| Denies launching a diff-review tool's interface, or opening a review, which the user owns | Yes when the tool is invoked by name or absolute path. Not when it is invoked through `~` or `$HOME`: see [tilde and `$HOME`](#facts-the-fact-model-does-not-provide-yet).                      |
-| Requires that review-session commands name the repository                                 | Yes: [`hunk-session-repo`](examples/hunk-session-repo/hunk-session-repo.json), with the same `~` caveat.                                                                                        |
-| Picks the review tool's binary by platform, except on another machine                     | The platform is an [environment fact](rule-context.md#environment-facts). "Runs on another machine" is not a fact; see below.                                                                   |
-| Blocks `rm` unless justified, pointing to narrow deletion tools                           | The literal rule, yes, including `rm` in command substitutions; `xargs rm` through a custom wrapper. Classifying targets as build output, workspace or temporary needs path facts; see below.   |
-| Redirects agent launches from a generic terminal runner to a dedicated launcher           | Yes, once the runner is a [custom wrapper](rule-context.md#custom-wrappers) (`positionalOperandsBeforeCommand: 1` for its `run` word), so the launched program is the site's `name`.            |
-| Rewrites `gh` to a machine-specific wrapper command                                       | Yes for a single command: a `rewrite` gated on `environment.machineClass`. Not for compound input; see below.                                                                                   |
-| Redirects a raw command to an approved narrow tool that covers it                         | Yes: a rule another tool registers, with `requires` for [readiness](readiness.md) and a `block` with a suggestion. Precedence over a generic block is open; see below.                          |
-| Appends a formatter to JSON-producing commands                                            | No: see decision 1.                                                                                                                                                                             |
-| Denies an agent's committing tool-promotion run, so promotion stays a human act           | Yes: a `deny` its registrant [registers](registration.md), anchored on its command line, testing the verb and the absence of `--dry-run` and `--help`. Where it lives is open; see below.       |
-| Host permission denies for `sudo rm`, `dd`, `mkfs`, `fdisk`, `parted` and the like        | Yes: one `deny` per program, anchored on its name; `sudo` is a wrapper, so `sudo rm` is a site named `rm` with `sudo` in `wrappers`. The host deny stays the stop; the rule adds an exit.       |
-| No hook: a convention against an untagged `git stash` and `git stash pop`                 | Yes: a `block` anchored on `git`, testing `args` for `stash` alone, `push` without `-m`, or `pop`, with an `exits.shape` naming `git stash push -u -m <tag>` and `git stash apply <sha>`.       |
+| Hook, by what it does                                                                     | Under this contract                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Denies skipping git hooks                                                                 | Yes: [`git-no-verify`](examples/git-no-verify/git-no-verify.json).                                                                                                                                |
+| Denies ripgrep's preprocessor and hostname-program flags                                  | Yes: a `deny` anchored on `rg`, testing `args` for the flags and their `=` forms. Its message must not call steering a security boundary.                                                         |
+| Advises before risky cargo commands (publish, install, add, update, bench, nightly)       | Yes: one nudge per command, like [`cargo-publish-check`](examples/cargo-publish-check/cargo-publish-check.json). Several can match one command; see [nudge](../glossary.md#nudge) for delivery.   |
+| Blocks `gh api` unless justified                                                          | Yes: [`gh-api-intent`](examples/gh-api-intent/gh-api-intent.json).                                                                                                                                |
+| Denies launching a diff-review tool's interface, or opening a review, which the user owns | Yes when the tool is invoked by name or absolute path. Not when it is invoked through `~` or `$HOME`: see [tilde and `$HOME`](#facts-the-fact-model-does-not-provide-yet).                        |
+| Requires that review-session commands name the repository                                 | Yes: [`hunk-session-repo`](examples/hunk-session-repo/hunk-session-repo.json), with the same `~` caveat.                                                                                          |
+| Picks the review tool's binary by platform, except on another machine                     | The platform is an [environment fact](rule-context.md#environment-facts). "Runs on another machine" is not a fact; see below.                                                                     |
+| Blocks `rm` unless justified, pointing to narrow deletion tools                           | The literal rule, yes, including `rm` in command substitutions; `xargs rm` needs a custom wrapper in v1. Classifying targets as build output, workspace or temporary needs path facts; see below. |
+| Redirects agent launches from a generic terminal runner to a dedicated launcher           | Yes, once the runner is a [custom wrapper](rule-context.md#custom-wrappers) (`positionalOperandsBeforeCommand: 1` for its `run` word), so the launched program is the site's `name`.              |
+| Rewrites `gh` to a machine-specific wrapper command                                       | Yes for a single command: a `rewrite` gated on `environment.machineClass`. Not for compound input; see below.                                                                                     |
+| Redirects a raw command to an approved narrow tool that covers it                         | Yes: a rule another tool registers, with `requires` for [readiness](readiness.md) and a `block` with a suggestion. Precedence over a generic block is open; see below.                            |
+| Appends a formatter to JSON-producing commands                                            | No: see decision 1.                                                                                                                                                                               |
+| Denies an agent's committing tool-promotion run, so promotion stays a human act           | Yes: a `deny` its registrant [registers](registration.md), anchored on its command line, testing the verb and the absence of `--dry-run` and `--help`. Where it lives is open; see below.         |
+| Host permission denies for `sudo rm`, `dd`, `mkfs`, `fdisk`, `parted` and the like        | Yes: one `deny` per program, anchored on its name; `sudo` is a wrapper, so `sudo rm` is a site named `rm` with `sudo` in `wrappers`. The host deny stays the stop; the rule adds an exit.         |
+| No hook: a convention against an untagged `git stash` and `git stash pop`                 | Yes: a `block` anchored on `git`, testing `args` for `stash` alone, `push` without `-m`, or `pop`, with an `exits.shape` naming `git stash push -u -m <tag>` and `git stash apply <sha>`.         |
 
 ## Facts the fact model does not provide yet
 
@@ -102,18 +102,17 @@ sh-analysis.
   limited visibility?
 - **Remote execution.** A custom wrapper makes the command behind `ssh host …` visible, but not that
   it runs on another machine. Should wrapper entries be able to mark a wrapper as remote?
-- **Programs run by arguments.** `find … -exec rm {} \;` runs `rm`, but `rm` is an argument of
-  `find`, not a command site. Should sh-analysis report such programs?
-- **Default wrappers.** `xargs` is not one of sh-analysis's default wrappers, so `ls | xargs rm`
-  needs a custom wrapper. Should it be a default?
+- **Launched commands.** sh-analysis exports `resolveCommandLaunches` for launchers such as
+  `xargs` and `find -exec`. Context v1 uses the existing command inventory. A follow-up will
+  project located launches as command sites with their launch provenance and retain uncertainty
+  for unresolved launches.
 
 ## Rules and actions
 
 - **Precedence of a specific redirect over a generic block.** When an approved tool's redirect and a
   generic `gh api` block both match, both are shown today. Should a ready, fully covering redirect
   suppress a generic block of the same command?
-- **Rewriting one part of a compound command.** A replacement replaces the whole input, so rewrites
-  are offered only for single commands. Should templates be able to replace one command site and
+- **Rewriting one part of a compound command.** V1 templates are limited to a plain top-level call. Should templates be able to replace one command site and
   keep the rest of the input?
 - **More template kinds.** Should templates support appending a pipeline stage, or replacing only
   the command word? Both appear in existing hooks.
@@ -160,9 +159,6 @@ sh-analysis.
   tools is pure command shape, so it could be a hard deny the fabricator registers. It also protects
   the fabricator's own lifecycle, and the fabricator keeps it in its own gate today. Should it move
   to a registered rule, or stay in the fabricator's gate beside its hash pin?
-- **A refused settings file at startup.** A refused settings file keeps its last loaded version.
-  When there is none, because the engine has just started, its disable entries are lost and those
-  rules apply. Is that acceptable, or should rules a refused file might have disabled be held back?
 
 ## Records and migration
 
@@ -184,13 +180,12 @@ Limits of this draft's design that are accepted for now, with what each costs.
 
 - **Windowed classification is conservative.** `validate` recognizes `args` and `argv` only when a
   predicate uses them directly. It does not see through a `cel.bind` alias, which celscript emits
-  for every `const`, or accept `size(site.args)` outside a comprehension. Such a predicate is not
-  [windowed](rule-context.md#windows), so it is cut at 128 words and unchecked on longer commands.
-  Two of the examples, `cargo-publish-check` and `hunk-session-repo`, bind `args` this way.
+  for every `const`. It accepts direct lower-bound tests on `size(site.args)` through the first
+  window. A predicate such as `cargo-publish-check`, which binds `args`, can still be unchecked
+  on longer commands. The [windowing rules](rule-context.md#windows) define the accepted forms.
 - **Errors across windows.** A window whose evaluation raises an error makes the rule `error` for
   that site, as any evaluation error does, even where CEL's `exists` over the whole list would have
-  been true. That is more restrictive than the whole-list answer, so it never lets a command past a
-  rule.
+  been true. The resulting unchecked site follows the action’s failure policy.
 - **Transfer cost near the largest context.** Copying the largest context the bounds allow took a
   median of 12 ms and a 99th percentile of 98 ms in the
   [measurements](appendix-evaluator-measurements.md#iteration-cost), so a pathological input can

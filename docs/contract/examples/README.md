@@ -17,9 +17,8 @@ The rule files were compiled with the celscript compiler 0.2.0 as described in
 each compiled expression with the [evaluator](../matching.md#the-evaluator) over the context each
 command produces.
 
-The sources import `expr` and `matches` from `@mike-north/celscript-core`, which is the import
-specifier celscript publishes today. It belongs to celscript, may change with celscript, and is
-not a command-steering package.
+The sources import `expr` from `@mike-north/celscript-core`. The Git rule imports `matches`
+from `@mike-north/celscript-core/builtins`. Both are celscript authoring dependencies.
 
 Every command below runs in `/work/widgets`, the root of a git checkout, unless it says otherwise.
 "Matches" means the predicate is true for at least one command site.
@@ -121,15 +120,19 @@ A nudge. The command runs, and the advice reaches the agent as model-visible con
 ## `hunk-session-repo`
 
 A rewrite, as decline-and-resubmit. The replacement is offered only when it can be rendered from
-known words and passes the rule set itself. When it can't be offered, the command is still
-declined.
+known words, preserves the rest of the parsed input, and passes the rule set itself. The
+positional tests use the first argument window, and the `--repo` test covers every window.
+The rewrite still declines when it cannot offer a replacement.
 
-| Command                                                     | Matches | Decision                                                                                                                      |
-| ----------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `hunk session comment add --file a.ts --line 3 --summary x` | yes     | `rewrite`: resubmit `hunk session comment add --file a.ts --line 3 --summary x --repo /work/widgets`                          |
-| `hunk session comment add --file a.ts --repo /work/widgets` | no      | `continue`                                                                                                                    |
-| `hunk session list`                                         | no      | `continue`                                                                                                                    |
-| `cd /work/widgets && hunk session comment add --file a.ts`  | yes     | `rewrite` without a replacement: two command sites, so no single replacement can stand for the input; the agent adds `--repo` |
+| Command                                                                                                                   | Matches | Decision                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `hunk session comment add --file a.ts --line 3 --summary x`                                                               | yes     | `rewrite`: resubmit `hunk session comment add --file a.ts --line 3 --summary x --repo /work/widgets` |
+| `hunk session comment add --file a.ts --repo /work/widgets`                                                               | no      | `continue`                                                                                           |
+| `hunk session list`                                                                                                       | no      | `continue`                                                                                           |
+| `cd /work/widgets && hunk session comment add --file a.ts`                                                                | yes     | `rewrite` without a replacement: the compound input is ineligible for a template                     |
+| `hunk session comment add --file a.ts > result.txt`                                                                       | yes     | `rewrite` without a replacement: a template cannot discard the redirection                           |
+| `MODE=local; hunk session comment add --file a.ts`                                                                        | yes     | `rewrite` without a replacement: the assignment-only statement is still part of the input            |
+| `hunk session comment add` followed by enough static operands to put `--repo /work/widgets` in the second argument window | no      | `continue`: finding `--repo` in any window makes the absence test false                              |
 
 The resubmitted command is evaluated as a new attempt. It carries `--repo`, so the rule no longer
 matches it, which is also why the candidate passed the check before it was offered.

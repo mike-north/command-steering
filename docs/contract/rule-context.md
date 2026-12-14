@@ -27,8 +27,9 @@ For one decision, the engine:
 4. projects each site into a `CommandSite` below, without adding analysis of its own, and applies
    the [bounds](#bounds);
 5. adds the [environment facts](#environment-facts);
-6. evaluates each candidate rule once per command site, with that site as `site`. Every site is
-   evaluated, however many there are.
+6. evaluates candidates with the current site as `site`. Every site is eligible, including sites
+   outside the bounded `commands` list. The [pipeline](evaluation.md#pipeline) sets evaluation
+   order and budgets.
 
 Every field is either a sh-analysis fact copied as is, a projection of sh-analysis facts that is
 defined exactly in the table below, or an environment fact. If parsing or analysis fails (a sh-ast
@@ -63,7 +64,7 @@ export type Word =
 
 /**
  * The command a wrapper chain reaches, as sh-analysis `Argv0Resolution.effective` reports it.
- * The three extra reasons come from `Argv0UnresolvedReason`.
+ * The extra reasons come from sh-analysis `Argv0UnresolvedReason`.
  */
 export type Effective =
   | { readonly static: true; readonly text: string }
@@ -73,10 +74,11 @@ export type Effective =
         | WordReason
         | "unknown-flag"
         | "embedded-command"
-        | "ambiguous-assignment";
+        | "ambiguous-assignment"
+        | "replacement-string";
     };
 
-/** One enclosing construct, outermost first. Copied from sh-analysis `CommandContext`. */
+/** One enclosing construct, outermost first, projected from sh-analysis `CommandContext`. */
 export type Construct =
   | { readonly kind: "and"; readonly side: "right" }
   | { readonly kind: "or"; readonly side: "right" }
@@ -87,7 +89,7 @@ export type Construct =
   | { readonly kind: "if"; readonly branch: "then" | "else" | "cond" }
   | { readonly kind: "case" }
   | { readonly kind: "loop"; readonly role: "body" | "cond" }
-  | { readonly kind: "function"; readonly name: string }
+  | { readonly kind: "function"; readonly names: readonly (string | null)[] }
   | { readonly kind: "background" }
   | { readonly kind: "negated" }
   | { readonly kind: "coproc" };
@@ -126,7 +128,7 @@ export type Context = {
   readonly uncertainties: readonly Uncertainty[];
   readonly cwd: string | null;
   readonly environment: Environment;
-  /** True when a bound cut `commands` or `uncertainties`. */
+  /** True when data was cut from `commands` or `uncertainties`. */
   readonly truncated: boolean;
 };
 ```
@@ -135,7 +137,7 @@ export type Context = {
 
 | Field                     | Source                                                                                                                                                                                                                                                                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `site`                    | The command site this evaluation is about. It is also an element of `commands`, unless `commands` was cut by the [bounds](#bounds) before reaching it.                                                                                                                                                                          |
+| `site`                    | The command site this evaluation is about. Its index also identifies its entry in `commands` when that list includes it.                                                                                                                                                                                                        |
 | `commands`                | `enumerateCommands(tree).commands`, in sh-analysis order, each projected as below.                                                                                                                                                                                                                                              |
 | `uncertainties`           | `enumerateCommands(tree).uncertainties`, without the syntax `node`. A non-empty list means the inventory may be incomplete.                                                                                                                                                                                                     |
 | `cwd`                     | The working directory the host reports in the hook payload, as an absolute path, or `null` when the host reports none. It is not tracked through `cd`, `pushd` or `popd` in the input.                                                                                                                                          |
@@ -143,23 +145,30 @@ export type Context = {
 | `CommandSite.index`       | The site's position in `commands`, from 0.                                                                                                                                                                                                                                                                                      |
 | `CommandSite.effective`   | `resolveArgv0(site).effective`.                                                                                                                                                                                                                                                                                                 |
 | `CommandSite.name`        | When `effective` is static: the part of its `text` after the last `/`, or the whole text when it has none. Otherwise `null`. For `git` and `/usr/bin/git`, `"git"`. This is how sh-analysis itself names wrappers; nothing checks that the file exists. It is computed from the full text, before any [bound](#bounds) applies. |
-| `CommandSite.wrappers`    | The `text` of every entry of `resolveArgv0(site).chain` except the last. Each is static, because a wrapper is recognized only by its static name. For `sudo -u deploy env make`, `["sudo", "env"]`.                                                                                                                             |
+| `CommandSite.wrappers`    | The `text` of every entry of `resolveArgv0(site).chain` except the last. Each entry is a static word, including any path. For `sudo -u deploy env make`, `["sudo", "env"]`. The final entry is always represented by `effective`, even when it is a configured wrapper.                                                         |
 | `CommandSite.args`        | When `effective` is static: `argv` after the effective command word, that is `argv.slice(chainIndices[chainIndices.length - 1] + 1)`. When `effective` is not static: the empty list. For `sudo -u deploy gh api user`, `[api, user]`. Wrapper flags and operands are never in `args`.                                          |
 | `CommandSite.argv`        | `site.argv`: every word of the simple command, wrappers included.                                                                                                                                                                                                                                                               |
 | `CommandSite.assignments` | `resolveArgv0(site).assignmentsSkipped`: the number of `NAME=value` assignments before the command. Names and values are not in the fact model.                                                                                                                                                                                 |
-| `CommandSite.context`     | `site.context`, with a function construct's `name` as a string.                                                                                                                                                                                                                                                                 |
+| `CommandSite.context`     | `site.context`, with function `names` projected as described below.                                                                                                                                                                                                                                                             |
 | `CommandSite.truncated`   | Whether this site is [cut](#bounds) for the predicate being evaluated.                                                                                                                                                                                                                                                          |
-| `truncated`               | Whether a [bound](#bounds) cut `commands` or `uncertainties`.                                                                                                                                                                                                                                                                   |
+| `truncated`               | Whether a [bound](#bounds) cut a top-level list or an uncertainty construct.                                                                                                                                                                                                                                                    |
 
-The `site.node` syntax node, sh-ast positions and `chainIndices` are not in the context. The engine
-keeps them for rendering and for [justification](evaluation.md#justification), but predicates do not
-see them.
+The engine keeps the syntax tree, sh-ast positions, and `chainIndices` for rendering and
+[justification](evaluation.md#justification). These are outside the predicate context.
 
-**Every field is always present.** A fact that is unknown or does not apply is `null`, never an
-absent key. CEL raises an error when an expression reads a key that is absent, even behind a null
-check, so the engine supplies every field of every object, and a predicate can test `== null`
-without `has()`. `Word.text` and `Word.reason` are the exception: exactly one is present,
-selected by `static`, and a predicate tests `static` before reading either.
+Each function frame projects sh-analysis's `names: readonly GoString[]` in source order, with
+one entry per name, including aliases. String names are kept as supplied. Byte-valued names
+are decoded as UTF-8 without stripping a byte-order mark. Invalid UTF-8 becomes `null` at that
+position. An empty name list stays empty. The same projection applies to constructs in
+`uncertainties`. A frame with two string names and one invalid byte-valued name projects to:
+
+```json
+{ "kind": "function", "names": ["setup", "setup-alias", null] }
+```
+
+Every field of the selected object variant is present. Unknown nullable fields use `null`.
+`Word` and `Effective` have either `text` or `reason`, selected by `static`. A construct has
+only the fields for its `kind`. Test the discriminant before reading a variant field.
 
 ## Keys never come from the command
 
@@ -188,18 +197,16 @@ The context and evaluator address the issue in four ways:
 
 - the context's shape above leaves the command no keys to choose;
 - a rule that raises an error is [unchecked](evaluation.md#unchecked-rules), not silently dropped;
-- every per-rule evaluation error is recorded in the
-  [decision record](decision-records.md#decision-record) (`outcome: "error"`, with the error
-  class), so errors tied to particular inputs are visible;
+- the [decision record](decision-records.md#decision-record) carries a site's evaluation error
+  with its error class in the rule's `unchecked` list, alongside any matching sites;
 - the evaluator's [conformance gate](matching.md#conformance-gate) includes adversarial fact
   shapes.
 
 ## Bounds
 
-**Proposed default:** the context is bounded so that every predicate that passes validation can
-finish within its [deadline](matching.md#isolation-and-deadline). The bounds are applied per site,
-never to the whole input: a large input never stops a rule from being evaluated for the sites it
-anchors on.
+**Proposed default:** context bounds limit work under the
+[deadline](matching.md#isolation-and-deadline). The `commands` bound affects the list a predicate
+sees. It does not remove any site from candidate selection.
 
 | Bound                                      | Value | When exceeded                                                                                                                                                                                                 |
 | ------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -208,35 +215,46 @@ anchors on.
 | Characters (UTF-16 code units) in a word   | 4,096 | See [long words](#long-words): the word's first 4,096 characters for a prefix-safe predicate, `{ static: false, reason: "oversized" }` for any other. `effective` too.                                        |
 | Entries in one site's `wrappers`           | 8     | `wrappers` keeps its first 8 entries. [Candidate selection](evaluation.md#pipeline) still uses the whole wrapper chain.                                                                                       |
 | Constructs in one site's `context`         | 32    | `context` keeps its outermost 32 constructs.                                                                                                                                                                  |
+| Names in one function construct            | 8     | Keep the first 8 names.                                                                                                                                                                                       |
 | Sites in `commands`                        | 64    | `commands` keeps its first 64 sites. Every site is still evaluated as `site`.                                                                                                                                 |
 | Entries in `uncertainties`                 | 16    | `uncertainties` keeps its first 16 entries.                                                                                                                                                                   |
 
-A site is **cut** for a predicate when the facts that predicate sees differ from the whole site:
-it has more words than the predicate sees, a word reaches it as `oversized`, or its `wrappers` or
-`context` lost entries. A cut site has `truncated: true` in that evaluation, and a context whose
-`commands` or `uncertainties` a bound cut has `truncated: true` at the top level. `name` is
-computed from the effective command's full text, so a long path does not hide which command runs:
-an effective command whose final path segment is longer than 255 characters, the longest file name
-common filesystems allow, has `name: null`. A wrapper entry or a function construct's name longer
-than 4,096 characters is kept as its first 4,096 characters, and the site is cut.
+A site is **cut** when it loses words, wrapper entries, constructs, or function names, or a
+name or word becomes shorter or unknown. A cut site has `truncated: true` in that evaluation.
+The top-level `truncated` is true when the `commands` or `uncertainties` list, or a construct
+inside `uncertainties`, loses data. Compute `name` from the effective word before shortening any
+word. If the final path segment is longer than 255 characters, expose `name: null` and mark the
+site cut. Apply the same code-point boundary as for [long words](#long-words) to wrapper entries
+and function names. Apply the construct and name bounds to uncertainty contexts as well.
 
-A predicate that is false over a cut site has not established that the command is clean, so the
-rule is [unchecked](evaluation.md#unchecked-rules). Windows and long words exist so that the
-commonest large commands are not cut at all. The cost each bound allows is set out in
-[matching](matching.md#cost).
+A predicate is **truncation-safe for a bound** only when validation can establish that the
+evaluation gives the same result as with the full facts. A predicate can be independent of the
+cut fields, or use the lossless [window](#windows) or [prefix](#long-words) evaluation for that
+bound. Treat indirect reads whose dependencies cannot be determined as reads of all affected
+fields. This includes reads of a truncation flag when the corresponding data was cut.
+If a bound can change the result, neither true nor false establishes a match or a non-match.
+The rule is [unchecked](evaluation.md#unchecked-rules) for that site. The same rule applies to
+cuts in a site reached through `commands` and to cuts in the top-level lists.
 
 ### Windows
 
-**Proposed default.** `validate` marks a predicate **windowed** when it uses `args` and `argv`
-only as the range of an `exists` or `all` whose body does not use `args`, `argv` or `commands`, or
-indexed by a literal below 128. Such a comprehension asks the same question of each word on its
-own, so its answer over the whole list is the combination of its answers over consecutive windows:
-true for `exists` when any window is true, and for `all` when every window is. For a windowed
-predicate, the engine evaluates each such comprehension over the site's words 128 at a time, each
-window an evaluation with its own [deadline](matching.md#isolation-and-deadline), and the
-predicate's result is the one it has over all the site's words, up to 4,096. A site with 200 words
-is then not cut for a windowed predicate. Evaluating more windows draws on the
-[engine budget](evaluation.md#deadline); a budget that runs out leaves the rule `not-evaluated`.
+**Proposed default.** `validate` marks a predicate **windowed** when every reference to the
+current site's `args` or `argv` is one of the following:
+
+- the direct range of an `exists` or `all` whose body depends on the element independently of
+  `args`, `argv`, `commands`, and window position;
+- a direct literal index below 128 in `site.args`, read from its first window throughout;
+- a lower-bound test `size(site.args) >= n` for an integer literal `0 <= n <= 128`, evaluated
+  with the length of that first window.
+
+Evaluate the direct comprehensions over consecutive windows of up to 128 entries for their own
+range. Combine `exists` results by disjunction and `all` results by conjunction before evaluating
+the surrounding expression. The first `args` window starts at the first argument regardless of
+the wrapper count. Each window has its own [deadline](matching.md#isolation-and-deadline) and draws
+from the [engine budget](evaluation.md#deadline). Up to 4,096 original words are available across
+the windows. A larger list or a budget that runs out leaves the applicable rule unchecked.
+The windowed fact substitution applies only to `site`; other sites in `commands` keep their
+ordinary bounded view.
 
 A comprehension that relates two words, such as one that looks for a word followed by another, can
 be true over the whole list and false in every window, so it is not windowed. Two separate
@@ -246,7 +264,7 @@ windowed, because each is combined over all windows before the `&&`.
 ### Long words
 
 **Proposed default.** `validate` marks a predicate **prefix-safe** when it reads a word's `text`,
-`effective.text`, a wrapper entry or a construct's name only:
+`effective.text`, a wrapper entry or one of a function construct's names only:
 
 - with `==`, `!=` or `in` against string literals shorter than 4,095 characters;
 - with `startsWith` and such a literal;
@@ -262,10 +280,12 @@ follow from that. The literal and pattern bounds stay below the shortest such pr
 whole word; a word of 3,000 characters outside the Basic Multilingual Plane, for example, has
 `size` 3,000 and a prefix of `size` 2,048.
 
-Each of these gives the same answer on the cut word as on the whole word. For a prefix-safe
-predicate, a longer word is therefore given cut, and the site is not cut by it. For any other predicate the word is `{ static: false, reason: "oversized" }`
-and the site is cut. A long inline commit message (`git commit -m "<5,000 characters>"`) under a
-predicate that is not prefix-safe leaves the rule unchecked; the
+Each of these gives the same answer on the shortened word as on the whole word. For a prefix-safe
+predicate, the corresponding shortened value can be used without making the rule unchecked.
+For other predicates, an oversized `Word` or `Effective` is
+`{ static: false, reason: "oversized" }`. An evaluation that depends on its lost facts is
+unchecked. For example, a long inline commit message under a predicate that needs the entire
+message word leaves the rule unchecked. The
 [message](evaluation.md#unchecked-rules) tells the agent to pass the text from a file or a heredoc
 instead.
 
@@ -313,16 +333,18 @@ Each entry uses the data fields of sh-analysis's `WrapperSpec`: `names` (require
 `noArgFlagPattern` is not available, because settings are data, and neither is `shellBuiltin`,
 because a custom wrapper is an executable, never a shell builtin. Custom wrappers are appended after sh-analysis's defaults; an entry that names a default
 wrapper is refused, so a setting cannot change how `sudo` or `env` are read. Local entries are
-added to user entries. `validate` uses the same combined table for its
-[wrapper-awareness check](registration.md#checks), and every decision record names the table it
-used by digest.
+added to user entries. `validate` and the engine use the same configured table. The validation
+report and decision record identify it by digest.
 
 ## Writing predicates against it
 
-- **Match the command name, not the first word.** `site.name` sees through `sudo`, `env`,
-  `command`, `exec`, `nohup`, `nice`, `time`, `timeout` and any custom wrapper, so
-  `site.name == "git"` matches `git`, `sudo git` and `/usr/bin/git` alike. Test `site.wrappers` to
-  match a wrapper itself: `sudo rm` has `name` `"rm"` and `wrappers` `["sudo"]`.
+- **Match the effective name.** `site.name == "git"` matches `git`, `sudo git`, and
+  `/usr/bin/git`. A configured wrapper can itself be effective. For `command -v printf`,
+  sh-analysis stops the chain at `command`, and `site.wrappers` is empty. An anchor on
+  `site.name == "command"` matches that form. To cover both forms, use
+  `site.name == "command" || "command" in site.wrappers`. Wrapper anchors use the exact
+  resolved word. For example, a rule covering `/usr/bin/env` as a wrapper uses that path
+  as an additional wrapper anchor.
 - **Read positional arguments from `args`.** An index into `argv` shifts when a wrapper is added.
   Validation refuses a constant index into `argv` ([wrapper-awareness](registration.md#checks)).
 - **Guard before reading text.** A `Word` has `text` only when `static` is true. In celscript,

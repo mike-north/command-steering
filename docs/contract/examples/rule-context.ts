@@ -35,10 +35,11 @@ export type Effective =
         | WordReason
         | "unknown-flag"
         | "embedded-command"
-        | "ambiguous-assignment";
+        | "ambiguous-assignment"
+        | "replacement-string";
     };
 
-/** One enclosing construct, outermost first. Copied from sh-analysis `CommandContext`. */
+/** One enclosing construct, outermost first. Projected from sh-analysis `CommandContext`. */
 export type Construct =
   | { readonly kind: "and"; readonly side: "right" }
   | { readonly kind: "or"; readonly side: "right" }
@@ -49,7 +50,7 @@ export type Construct =
   | { readonly kind: "if"; readonly branch: "then" | "else" | "cond" }
   | { readonly kind: "case" }
   | { readonly kind: "loop"; readonly role: "body" | "cond" }
-  | { readonly kind: "function"; readonly name: string }
+  | { readonly kind: "function"; readonly names: readonly (string | null)[] }
   | { readonly kind: "background" }
   | { readonly kind: "negated" }
   | { readonly kind: "coproc" };
@@ -88,6 +89,6 @@ export type Context = {
   readonly uncertainties: readonly Uncertainty[];
   readonly cwd: string | null;
   readonly environment: Environment;
-  /** True when a bound cut `commands` or `uncertainties`. */
+  /** True when data was cut from `commands` or `uncertainties`. */
   readonly truncated: boolean;
 };

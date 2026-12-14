@@ -16,8 +16,8 @@ Records are append-only JSON Lines, one record per line. Each line validates aga
 - One file per UTC day: `decisions-YYYY-MM-DD.jsonl`. Records are only ever appended; a file is
   never rewritten, only deleted whole by retention.
 - The directory is created with mode `0700` and files with mode `0600`.
-- A line is at most 16 KiB. When a record would be longer, its `command.shape` argument lists are
-  cut and `command.truncated` is `true`.
+- A line is at most 16 KiB of serialized UTF-8, excluding its terminating newline. Apply
+  [record size limits](#record-size-limits) before appending.
 - Each record is written with a single `write` call on a file opened with `O_APPEND`, so records
   from the daemon and from a cold engine process never interleave within a line.
 - A reader skips a line that is not valid JSON or does not validate, the same way it skips a line
@@ -62,19 +62,20 @@ Rule loading writes `load` records ([below](#load-records)).
 
 ## Decision record
 
-Digests are shortened with `…` in the examples on this page; a record carries them in full.
+The examples use illustrative digests.
 
 ```json
 {
   "recordVersion": 1,
   "kind": "decision",
+  "truncated": false,
   "time": "2026-11-11T20:00:30.123Z",
   "decision": "0b9f6c2e-5d1a-4c8e-9f7a-2e4b6d8a0c13",
   "engine": {
     "version": "0.1.0",
     "ruleFileVersion": 1,
     "contextVersion": 1,
-    "wrapperTable": "sha256:3f0c…"
+    "wrapperTable": "sha256:3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c"
   },
   "host": {
     "name": "claude-code",
@@ -89,7 +90,7 @@ Digests are shortened with `…` in the examples on this page; a record carries 
     "worktreeRoot": "/work/widgets"
   },
   "command": {
-    "digest": "hmac-sha256:9d4e…",
+    "digest": "hmac-sha256:9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e9d4e",
     "shape": {
       "sites": [
         {
@@ -98,11 +99,20 @@ Digests are shortened with `…` in the examples on this page; a record carries 
           "wrappers": [],
           "command": "gh",
           "args": ["api", "<arg>"]
+        },
+        {
+          "context": [{ "kind": "and", "side": "right" }],
+          "assignments": 0,
+          "wrappers": [],
+          "command": "gh",
+          "args": ["api", "<expansion>"]
         }
       ],
       "uncertainties": 0
     },
     "text": null,
+    "textBytes": null,
+    "textTruncated": false,
     "truncated": false
   },
   "analysis": "ok",
@@ -113,62 +123,98 @@ Digests are shortened with `…` in the examples on this page; a record carries 
       "name": "gh-api-intent",
       "scope": "user",
       "mode": "enforce",
-      "file": "sha256:51aa…",
+      "file": "sha256:51aa51aa51aa51aa51aa51aa51aa51aa51aa51aa51aa51aa51aa51aa51aa51aa",
       "outcome": "matched",
       "verdict": "block",
       "shown": true,
       "sites": [0],
+      "unchecked": [
+        { "site": 1, "cause": "error", "error": "EvaluationError" }
+      ],
+      "modeReason": null,
       "readiness": [],
-      "retried": false,
-      "error": null
+      "retried": false
     }
   ],
   "justifications": [],
-  "proposed": null,
+  "proposed": [],
   "timing": { "totalMs": 4.2, "evaluationMs": 0.01 }
 }
 ```
 
-| Field            | Meaning                                                                                                                                                                                                                                                                                               |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `recordVersion`  | The record format version, an integer. This file defines `1`. A reader skips lines whose version it does not know.                                                                                                                                                                                    |
-| `kind`           | `"decision"` or [`"load"`](#load-records).                                                                                                                                                                                                                                                            |
-| `time`           | When the decision started, RFC 3339 in UTC with milliseconds.                                                                                                                                                                                                                                         |
-| `decision`       | A random identifier for this decision (a UUID).                                                                                                                                                                                                                                                       |
-| `engine`         | The engine version, the rule file and context versions it ran, and the digest of the [wrapper table](rule-context.md#custom-wrappers) it used.                                                                                                                                                        |
-| `host`           | The host, surface, host session identifier and hook event, as the adapter reports them; `null` where unknown.                                                                                                                                                                                         |
-| `cwd`            | The host-reported working directory, or `null`.                                                                                                                                                                                                                                                       |
-| `environment`    | The [environment facts](rule-context.md#environment-facts) the rules saw.                                                                                                                                                                                                                             |
-| `command.digest` | An HMAC-SHA-256 of the exact input text, keyed with the [digest key](#digest-key). Equal commands get equal digests on one machine, so repeats can be counted without storing the text, and the text cannot be recovered by guessing without the key. `null` when no key is available.                |
-| `command.shape`  | The command's [shape](#shape), or `null` when `analysis` is not `"ok"`.                                                                                                                                                                                                                               |
-| `command.text`   | The exact input text when [full text](#settings) is turned on; otherwise `null`.                                                                                                                                                                                                                      |
-| `analysis`       | `"ok"`, `"parse-error"` or `"analysis-error"`. Anything but `"ok"` means no rule was evaluated, and the verdict is the one [unanalyzable input](evaluation.md#unanalyzable-input) gets.                                                                                                               |
-| `verdict`        | The decision's verdict, from `enforce` rules only.                                                                                                                                                                                                                                                    |
-| `shadowVerdict`  | The verdict the decision would have had with every shadow rule enforced. Equal to `verdict` when no shadow rule was a candidate.                                                                                                                                                                      |
-| `rules`          | One entry per rule that was a candidate for at least one site, or was disabled while its anchors matched (below).                                                                                                                                                                                     |
-| `justifications` | One entry per marker: `rule`, `status` (`"applied"` or `"ignored"`), `reasonLength` (in characters), `reasonDigest` (an HMAC-SHA-256 keyed like `command.digest`, or `null` without a key), and `reason`, the text, only when [full text](#settings) is on and otherwise `null`. See [shape](#shape). |
-| `proposed`       | When a suggestion or replacement was offered: `rule`, `kind` (`"suggestion"` or `"replacement"`), its `shape`, and `text` when full text is on. Otherwise `null`.                                                                                                                                     |
-| `timing`         | Total engine time and the time spent evaluating predicates, in milliseconds.                                                                                                                                                                                                                          |
+| Field                                        | Meaning                                                                                                                                                                                                                                                                                |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recordVersion`                              | The record format version, an integer. This file defines `1`. A reader skips lines whose version it does not know.                                                                                                                                                                     |
+| `kind`                                       | `"decision"` or [`"load"`](#load-records).                                                                                                                                                                                                                                             |
+| `truncated`                                  | Whether the writer dropped or shortened record detail to meet the [line limit](#record-size-limits).                                                                                                                                                                                   |
+| `time`                                       | When the decision started, RFC 3339 in UTC with milliseconds.                                                                                                                                                                                                                          |
+| `decision`                                   | A random identifier for this decision (a UUID).                                                                                                                                                                                                                                        |
+| `engine`                                     | The engine version, the rule file and context versions it ran, and the digest of the [wrapper table](rule-context.md#custom-wrappers) it used.                                                                                                                                         |
+| `host`                                       | The host, surface, host session identifier and hook event, as the adapter reports them; `null` where unknown.                                                                                                                                                                          |
+| `cwd`                                        | The host-reported working directory, or `null`.                                                                                                                                                                                                                                        |
+| `environment`                                | The [environment facts](rule-context.md#environment-facts) the rules saw.                                                                                                                                                                                                              |
+| `command.digest`                             | An HMAC-SHA-256 of the exact input text, keyed with the [digest key](#digest-key). Equal commands get equal digests on one machine, so repeats can be counted without storing the text, and the text cannot be recovered by guessing without the key. `null` when no key is available. |
+| `command.shape`                              | The command's [shape](#shape), or `null` when `analysis` is not `"ok"`.                                                                                                                                                                                                                |
+| `command.text`                               | The input text or its retained prefix in [full-text mode](#settings). Otherwise `null`.                                                                                                                                                                                                |
+| `command.textBytes`, `command.textTruncated` | The original UTF-8 byte length and whether the text field is a prefix. In shape mode these are `null` and `false`.                                                                                                                                                                     |
+| `command.truncated`                          | Whether the command shape lost detail at a context bound or during record size limiting.                                                                                                                                                                                               |
+| `analysis`                                   | `"ok"`, `"parse-error"` or `"analysis-error"`. Anything but `"ok"` means no rule was evaluated, and the verdict is the one [unanalyzable input](evaluation.md#unanalyzable-input) gets.                                                                                                |
+| `verdict`                                    | The decision's verdict, from `enforce` rules only.                                                                                                                                                                                                                                     |
+| `shadowVerdict`                              | The combined verdict with shadow rules also enforced. Equal to `verdict` when there is no applicable shadow work. `null` when shadow work was skipped or was incomplete.                                                                                                               |
+| `rules`                                      | One entry per candidate rule, per rule affected by a rule-level failure, or per disabled rule whose anchors matched.                                                                                                                                                                   |
+| `justifications`                             | Each marker has `rule`, `status`, `reasonLength` in Unicode code points, `reasonDigest` keyed like `command.digest` or `null`, and `reason`. Store the reason text only in full-text mode and only within the 500-code-point limit.                                                    |
+| `proposed`                                   | Each offered suggestion or replacement has `rule`, `kind`, `shape`, and the same text fields as `command`. An empty list means no runnable form was offered.                                                                                                                           |
+| `timing`                                     | Total engine time and the time spent evaluating enforcing predicates, in milliseconds. Both stop accumulating when the reply is released.                                                                                                                                              |
 
 Each `rules` entry has the rule's `name`, `scope`, effective `mode` and `file` digest, and:
 
-| Field       | Meaning                                                                                                                                                                                                                                                                          |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `outcome`   | `"matched"`, `"not-matched"`, `"justified"`, `"not-ready"`, `"disabled"`, or one of the [unchecked](evaluation.md#unchecked-rules) causes: `"truncated"`, `"error"`, `"timeout"` or `"not-evaluated"`. When a rule matched some sites and was unchecked for others, `"matched"`. |
-| `verdict`   | The verdict the rule contributed, or would have contributed in shadow mode; `null` when it contributed none. For an unchecked rule, the verdict the unchecked policy gave it.                                                                                                    |
-| `shown`     | Whether the agent saw this rule's message.                                                                                                                                                                                                                                       |
-| `sites`     | The indexes of the sites the predicate was true for, or, for an unchecked outcome, the sites the rule was unchecked for.                                                                                                                                                         |
-| `readiness` | For a rule with `requires`: each required file's `name` and [state](readiness.md#states).                                                                                                                                                                                        |
-| `retried`   | Whether an evaluation of this rule passed its deadline and was [retried](matching.md#isolation-and-deadline).                                                                                                                                                                    |
-| `error`     | For `"error"`: the evaluator's error class, never the message, which can quote command words. Otherwise `null`.                                                                                                                                                                  |
+| Field        | Meaning                                                                                                                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `outcome`    | `"matched"`, `"not-matched"`, `"justified"`, `"not-ready"`, `"disabled"`, or `"unchecked"`. A rule with both matched and unchecked sites keeps its matched outcome, with `"justified"` or `"not-ready"` when applicable.                                                                               |
+| `verdict`    | The verdict the rule contributed, or would have contributed in shadow mode; `null` when it contributed none. For an unchecked rule, the verdict the unchecked policy gave it.                                                                                                                          |
+| `shown`      | Whether the host reply included this rule's message.                                                                                                                                                                                                                                                   |
+| `sites`      | The indexes of the sites with an accepted true predicate result.                                                                                                                                                                                                                                       |
+| `unchecked`  | Each unchecked site has its index in `site`, or `null` for a rule-level failure, and a `cause` of `"truncated"`, `"error"`, `"timeout"`, or `"not-evaluated"`. For `"error"`, `error` is the evaluator error class. For other causes it is `null`. A match on another site does not remove this entry. |
+| `modeReason` | The applicable settings entry reason, or `null` if the mode came from the rule file or the default.                                                                                                                                                                                                    |
+| `readiness`  | For a rule with `requires`: each required file's `name` and [state](readiness.md#states).                                                                                                                                                                                                              |
+| `retried`    | Whether an evaluation of this rule passed its deadline and was [retried](matching.md#isolation-and-deadline).                                                                                                                                                                                          |
 
 ## Shadow decisions
 
-A shadow rule is evaluated like any other and recorded with `mode: "shadow"`, its would-be
-`verdict` and `shown: false`. It has no effect: it changes neither `verdict` nor the message, and it
-never removes a suggestion. A shadow rule that was a candidate but did not match is recorded with
-`outcome: "not-matched"`, so agreement on non-matches can be measured as well as agreement on
-matches. `shadowVerdict` shows what the decision would have been with the shadow rules enforced.
+Shadow work runs in a separate budget after reply release ([pipeline](evaluation.md#pipeline)).
+Record its would-be contribution with `mode: "shadow"` and `shown: false`. A completed false
+predicate has `outcome: "not-matched"`. For an evaluation skipped or left unfinished by the shadow
+budget, use `not-evaluated` in `unchecked` and set `shadowVerdict` to `null`. If shadow work
+was complete, combine its would-be contributions and failures with the enforcing contributions for
+`shadowVerdict`. The live verdict, messages and suggestions remain those released to the host.
+
+## Record size limits
+
+Measure serialized JSON bytes, including escapes. Apply these steps when a record exceeds the line
+limit, stopping as soon as it fits:
+
+1. Shorten shape argument lists from the end. Set `command.truncated` if the command shape lost
+   detail.
+2. Shorten full-text fields from the end at Unicode code point boundaries. Preserve
+   `textBytes` and set `textTruncated: true` on each shortened field. A retained prefix can be
+   empty. For example, the representation of a 17,007-byte input can be:
+
+   ```json
+   {
+     "text": "printf ",
+     "textBytes": 17007,
+     "textTruncated": true
+   }
+   ```
+
+3. If needed, remove remaining detail from the ends of the shape site lists, proposed forms,
+   justification entries, and rule entries, in that order. Keep the verdicts, decision identity,
+   digests, and analysis status. If needed, replace nullable host, directory, and environment
+   strings with `null`. A load record can shorten its path at a code point boundary.
+
+Set the record's top-level `truncated` flag for any of these steps and include the flag in the
+size check. This keeps a bounded summary even when the detailed representation alone exceeds the
+line limit.
 
 ## Shape
 
@@ -176,11 +222,12 @@ The shape records what a command looked like without recording its argument valu
 from the [rule context](rule-context.md), never from the raw text:
 
 - **Sites:** one entry per command site, in order, with its `context` constructs, its number of
-  `assignments`, its `wrappers` by name, its `command` and its `args`. A function construct's
-  name is recorded as `"<name>"`. Wrapper flags and operands, and assignment names and values,
+  `assignments`, its `wrappers` by name, its `command` and its `args`. A function frame stores
+  one `"<name>"` placeholder per projected name, including unknown names. Wrapper flags and operands, and assignment names and values,
   are not recorded.
-- **Command:** the site's `name` when its effective command has no `/`; `"<path>/"` followed by the
-  `name` when it has one; `"<reason>"`, such as `"<expansion>"`, when the command is not static.
+- **Command:** the site's `name` when the effective command has no `/`, or `"<path>/"` followed
+  by `name` otherwise. An unknown or empty static name uses `"<unknown>"`. A non-static command
+  uses its reason in angle brackets, such as `"<expansion>"`.
 - **Arguments:** each word of `args` becomes one token, by the first rule that applies:
 
   | Word                                                                                    | Token                                 |
@@ -201,7 +248,7 @@ including the name of the variable it expands.
 **Justification reasons** are free text the agent writes, and they often quote the targets and
 values the command uses. **Proposed default:** under `command: "shape"` a justification is
 recorded with its rule, status, `reasonLength` and `reasonDigest`, and `reason: null`. The text is
-recorded only under `command: "full"`. The digest lets repeated reasons be counted without storing
+recorded only under `command: "full"` and only for reasons up to 500 Unicode code points. The digest lets repeated reasons be counted without storing
 them.
 
 | Command                                                           | Rules that were candidates  | `command` and `args`                                                 |
@@ -215,41 +262,72 @@ them.
 ## Load records
 
 The engine writes a `load` record when it refuses a rule or settings file, once per distinct file
-content:
+content. If the bytes could not be read, record the path and findings once while that refusal
+persists.
 
 ```json
 {
   "recordVersion": 1,
   "kind": "load",
+  "truncated": false,
   "time": "2026-11-11T20:00:29.870Z",
   "engine": {
     "version": "0.1.0",
     "ruleFileVersion": 1,
     "contextVersion": 1,
-    "wrapperTable": "sha256:3f0c…"
+    "wrapperTable": "sha256:3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c3f0c"
   },
   "scope": "project",
   "path": "/work/widgets/.command-steering/rules/gh-raw.json",
-  "file": "sha256:77c1…",
+  "file": "sha256:77c177c177c177c177c177c177c177c177c177c177c177c177c177c177c177c1",
   "rule": "gh-raw",
   "status": "refused",
   "findings": ["anchor/missing"]
 }
 ```
 
-`rule` is `null` when the name could not be read. `findings` lists codes only.
+`file` is `null` when the bytes could not be read. `rule` is `null` when the name could not be
+read. `findings` lists distinct finding codes.
 
 ## Settings
 
 The `records` object in the user [settings file](scopes.md#settings-files). **Proposed default**
 values are shown.
 
-| Field           | Default   | Meaning                                                                                                                                              |
-| --------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`       | `"shape"` | `"shape"` records the shape only. `"full"` also records the exact input text and proposed command text. Full text is opt-in and can contain secrets. |
-| `retentionDays` | `30`      | Files whose day is older than this are deleted. 1 to 365.                                                                                            |
-| `maxMegabytes`  | `100`     | When the files together exceed this, the oldest are deleted until they fit. 1 to 1,024.                                                              |
+| Field           | Default   | Meaning                                                                                                                                                              |
+| --------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`       | `"shape"` | `"shape"` records the shape only. `"full"` also records input text and offered command text, subject to the line limit. Full text is opt-in and can contain secrets. |
+| `retentionDays` | `30`      | Files whose day is older than this are deleted. 1 to 365.                                                                                                            |
+| `maxMegabytes`  | `100`     | When the files together exceed this, the oldest are deleted until they fit. 1 to 1,024.                                                                              |
 
 Retention runs when the daemon starts and then once a day, and deletes whole files, oldest first.
 Records are only in user scope: a project cannot turn on full-text recording of a person's
 commands.
+
+## Design rationale
+
+- **Shadow execution follows reply release.** Separate capacity keeps comparison work out of
+  live latency and failure handling. An incomplete comparison leaves the counterfactual
+  verdict unknown.
+- **Templates replace a plain call and verify the surrounding tree.** A command-site count
+  cannot account for redirections, assignments or other shell operations. Keeping v1 templates
+  within a single call avoids defining a compound-command editing language. Comparing the outer
+  argument vector allows a template to name a wrapper explicitly.
+- **Both predicate results require complete evidence.** A missing word can turn an absence
+  test into a match. Per-bound equivalence checks keep useful large-input matches, and the Hunk
+  predicate uses independent positional and window-wide tests to preserve its full-list result.
+- **Anchors refer to the original context binding.** Reserving its names keeps candidate
+  indexing sound without requiring validation to prove that arbitrary aliases preserve identity.
+- **Function name lists preserve source order and position.** Strict UTF-8 decoding with an
+  unknown slot retains valid names and list shape without inventing replacement names. The
+  bounded list keeps predicate cost finite.
+- **Wrapper identity follows resolution.** Allowing both effective and wrapper anchors covers
+  operations where wrapper processing stops as well as operations that reach another command.
+- **Validation reuse follows input identity.** A content and configuration key keeps one set
+  of checks for cold and warm loading. Refusing invalid settings as an unavailable configuration
+  avoids re-enabling a disabled rule and avoids dependence on a daemon's history.
+- **Regex syntax uses the engines' shared forms.** Limiting counted repeats and spelling out
+  bracket syntax keeps validation and the parity check on the same language.
+- **Records keep verdicts and bounded detail.** A separate unchecked list preserves mixed
+  site outcomes. Explicit text length and truncation keep large inputs diagnosable within the
+  append limit. The same reason limit applies at evaluation and serialization.

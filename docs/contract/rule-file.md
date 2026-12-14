@@ -31,7 +31,7 @@ The JSON Schema is [`schemas/rule-file.v1.schema.json`](schemas/rule-file.v1.sch
 | `description`   | yes      | One or two sentences for people reading `validate` output and decision records, 1–500 characters. It is never shown to the agent.                                                      |
 | `predicate`     | yes      | When the rule matches. See [predicate](#predicate).                                                                                                                                    |
 | `action`        | yes      | What the rule does when it matches. See [actions](#actions).                                                                                                                           |
-| `mode`          | no       | `"enforce"` or `"shadow"`. A shadow rule is evaluated and recorded but has no effect ([modes](scopes.md#rule-modes)). **Proposed default:** `"enforce"`.                               |
+| `mode`          | no       | `"enforce"` or `"shadow"`. Shadow mode schedules best-effort evaluation after the live reply ([modes](scopes.md#rule-modes)). **Proposed default:** `"enforce"`.                       |
 | `requires`      | no       | Tools the rule's advice depends on, checked at every decision. See [readiness](readiness.md).                                                                                          |
 | `registeredBy`  | no       | Provenance for a rule another tool wrote: `{ "tool": "<name>", "version": "<version>" }`. Informational only.                                                                          |
 
@@ -84,13 +84,13 @@ A rewrite enforces its canonical form. **Proposed default:** a rule that should 
 canonical form, and let the command run when it can't be offered, is a `nudge` with a
 `suggestion`.
 
-For example, a review tool's session commands must name the repository, so that notes cannot land
-on another checkout's review. A rewrite appends the known working directory:
+For example, Hunk session commands can require an explicit repository. A rewrite appends the
+known working directory:
 
 ```json
 {
   "type": "rewrite",
-  "message": "Name the repository explicitly, so the note lands on this checkout's review.",
+  "message": "Name the repository explicitly with --repo.",
   "replacement": {
     "argv": ["hunk", { "argsFrom": 0 }, "--repo", { "cwd": true }]
   }
@@ -99,7 +99,7 @@ on another checkout's review. A rewrite appends the known working directory:
 
 `hunk session comment add --file a.ts --line 3 --summary x`, run in `/work/widgets`, is declined
 with `hunk session comment add --file a.ts --line 3 --summary x --repo /work/widgets` to resubmit
-exactly. When the host reports no working directory, or the command is part of a compound input,
+exactly. When the host reports no working directory, or the input contains a compound command or a redirection,
 the replacement cannot render: the command is declined with the message alone, and the agent adds
 `--repo` itself.
 
@@ -116,8 +116,8 @@ The command does not run. The block names at least one way forward in `exits`.
 | `exits.suggestion` | no       | A runnable alternative, as a [template](#command-templates).                                                                                                |
 
 At least one of `exits.justify: true`, `exits.shape` or `exits.instead` is required: every block
-points somewhere. A `suggestion` does not count on its own, because it renders only for a single
-command site, and adding `&& true` to the command would otherwise leave the block with no exit.
+points somewhere. A `suggestion` does not count on its own, because it renders only for a plain
+simple call, and adding `&& true` to the command would otherwise leave the block with no exit.
 **Proposed default.**
 
 ### `deny`
@@ -152,15 +152,20 @@ command it runs. Each later part is one of:
 | `{ "argsFrom": n }` | `site.args[n]` and every later argument, as separate words. At most once. |
 | `{ "cwd": true }`   | The context's `cwd`.                                                      |
 
-A template renders only when the input is a single command site with no uncertainties, and every
-word it references exists, is static, and (for `cwd`) is known. The rendered command replaces the
-whole input, so this rule keeps a suggestion from silently dropping the rest of a compound command.
-Otherwise it is unrenderable, and the rule offers no runnable form; see
-[suggestions and rewrites](evaluation.md#suggestions-and-rewrites). Literal words contain no NUL
-and no line break. Rendered words are shell-quoted by the engine; the rendered command must parse
-back, through sh-ast and sh-analysis, to a single command site whose `effective` is the template's
-first word and whose words equal the rendered words. A rendering that does not round-trip is
-treated as unrenderable.
+A template may replace one plain, top-level simple call. The sh-ast tree must contain exactly one
+statement with that call and no other shell operations. Reject compound constructs, redirects,
+assignments, negation, backgrounding, and expansions within the call. Sh-analysis must report exactly one
+site, no uncertainties, full static words, and no peeled wrappers. A known `cwd` is required when
+the template uses it. Every referenced argument must exist and be static.
+
+Render the words with shell quoting and replace the call's source span using sh-ast positions.
+Keep all bytes outside that span. Reparse the **whole input** with sh-ast and compare both trees
+without source positions, treating only the replaced call as a hole. Everything outside that call,
+including comments, must agree. Reanalyze the candidate with sh-analysis. The replacement must
+still be one plain call, and its resolved outer `argv` must equal the rendered words exactly.
+A template may explicitly name a wrapper as its first word. If any check fails, omit the runnable
+form and apply the [fallback](evaluation.md#suggestions-and-rewrites). Literal template words
+contain no NUL or line break.
 
 ## Limits
 

@@ -17,10 +17,10 @@ then any section a default below points to.
 
 **What the contract requires.** These are not up for choice in this draft:
 
-- **Predicates are CEL, authored in celscript.** A rule's predicate is a CEL expression over a
-  typed [rule context](rule-context.md) of parsed command facts, never raw command text. Rules are
-  written in celscript and compiled to CEL, or written in CEL directly
-  ([matching](matching.md)).
+- **Predicates are CEL.** Authors can compile celscript or write CEL directly, with the same
+  [validation](matching.md). The typed [rule context](rule-context.md) exposes parsed command facts,
+  the reported working directory, and defined environment facts. The original shell text is
+  unavailable to predicates.
 - **Rules are registered as files and checked by `validate`.** A registrant writes one JSON
   [rule file](rule-file.md) per rule into a scope's directory. The engine loads exactly what
   [`validate`](registration.md#the-validate-command) accepts and refuses the rest, with a reason.
@@ -61,7 +61,7 @@ then any section a default below points to.
 - Records: [where records go](decision-records.md#where-records-go),
   [the digest key](decision-records.md#digest-key), [justification reasons under shape](decision-records.md#shape)
   and [settings](decision-records.md#settings).
-- Scope of the contract: [parsed facts only, no allowlists, and steering owning redirects](#scope).
+- Scope of the contract: [predicate inputs, allowlists, and ownership of redirects](#scope).
 
 **Decisions left to the maintainer** are listed in
 [open questions](open-questions.md#decisions-for-the-maintainer), with options and recommendations.
@@ -115,7 +115,7 @@ performed by `validate`.
 
 These are outside this contract:
 
-- **Model-backed matching.** **Proposed default:** rules match on parsed facts only. Matching with a
+- **Model-backed matching.** **Proposed default:** rules match on the defined rule context. Matching with a
   model is tracked separately in
   [#15](https://github.com/mike-north/command-steering/issues/15).
 - **Identity and organization allowlists.** **Proposed default:** a check such as "may this account

@@ -154,7 +154,7 @@
         "type": { "const": "block" },
         "message": { "$ref": "#/$defs/message" },
         "exits": {
-          "description": "Every block names at least one way forward besides a suggestion, which renders only for a single command site.",
+          "description": "Every block names at least one way forward besides a suggestion, which renders only for a plain simple call.",
           "type": "object",
           "additionalProperties": false,
           "properties": {

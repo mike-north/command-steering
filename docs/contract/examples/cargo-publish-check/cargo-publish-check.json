@@ -3,7 +3,7 @@
   "name": "cargo-publish-check",
   "description": "Advise checking a crate before an irreversible cargo publish.",
   "predicate": {
-    "cel": "cel.bind(args, site.args, cel.bind(publishFirst, size(args) >= 1 && (args[0] == null ? null : args[0].static) == true && args[0].text == \"publish\", cel.bind(publishAfterToolchain, size(args) >= 2 && (args[0] == null ? null : args[0].static) == true && args[0].text.startsWith(\"+\") && (args[1] == null ? null : args[1].static) == true && args[1].text == \"publish\", (site.name == \"cargo\" && (publishFirst || publishAfterToolchain) && !args.exists(a, a.static && a.text == \"--dry-run\")))))",
+    "cel": "cel.bind(args, site.args, cel.bind(publishFirst, size(args) >= 1 && cel.bind(__t1, args[0], __t1 == null ? null : __t1.static) == true && args[0].text == \"publish\", cel.bind(publishAfterToolchain, size(args) >= 2 && cel.bind(__t2, args[0], __t2 == null ? null : __t2.static) == true && args[0].text.startsWith(\"+\") && cel.bind(__t3, args[1], __t3 == null ? null : __t3.static) == true && args[1].text == \"publish\", (site.name == \"cargo\" && (publishFirst || publishAfterToolchain) && !args.exists(a, a.static && a.text == \"--dry-run\")))))",
     "context": 1,
     "source": {
       "language": "celscript",

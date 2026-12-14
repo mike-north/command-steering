@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "command-steering rule context, version 1",
-  "description": "The value a rule's predicate is evaluated against. Every field is always present; an unknown fact is null, never absent. Word.text and Word.reason are the exception: exactly one is present, selected by static. Lists and words are bounded as docs/contract/rule-context.md#bounds describes. See docs/contract/rule-context.md.",
+  "description": "The predicate context. Fields required by each object variant are present. Unknown nullable facts are null. See docs/contract/rule-context.md.",
   "type": "object",
   "required": [
     "site",
@@ -87,7 +87,8 @@
                   "enum": [
                     "unknown-flag",
                     "embedded-command",
-                    "ambiguous-assignment"
+                    "ambiguous-assignment",
+                    "replacement-string"
                   ]
                 }
               ]
@@ -154,11 +155,17 @@
         },
         {
           "type": "object",
-          "required": ["kind", "name"],
+          "required": ["kind", "names"],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "function" },
-            "name": { "$ref": "#/$defs/staticText" }
+            "names": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "anyOf": [{ "$ref": "#/$defs/staticText" }, { "type": "null" }]
+              }
+            }
           }
         }
       ]

@@ -179,9 +179,9 @@ gh api repos/acme/widgets/actions/permissions
 
 A leading full-line comment stays unambiguous in multi-line input and survives pasting without merging into a preceding command. It lets the parser bind the marker to the next command site, whereas a trailing comment can attach to the wrong statement after editing.
 
-Exact line grammar: `^# command-steering:justify (?<rule>[a-z][a-z0-9-]*) -- (?<reason>\S(?:[^\r\n]*\S)?)$`.
+Exact line grammar: `^# command-steering:justify (?<rule>[a-z][a-z0-9-]{0,63}) -- (?<reason>\S(?:[^\r\n]*\S)?)$`.
 
-Only actual full-line comments before executable content count. The marker names one rule; its nonempty, single-line reason applies to the submitted input, not the session or later commands. Multiple eligible rules require separate leading comment lines. Strings and heredoc bodies cannot supply markers. Hard denies remain effective. This is a fresh convention; existing dotfiles markers are not its contract.
+Only actual full-line comments before executable content count. The marker names one rule; its single-line reason of 1–500 Unicode code points applies to the submitted input, not the session or later commands. Multiple eligible rules require separate leading comment lines. Strings and heredoc bodies cannot supply markers. Hard denies remain effective. This is a fresh convention; existing dotfiles markers are not its contract.
 
 [open: R4]
 

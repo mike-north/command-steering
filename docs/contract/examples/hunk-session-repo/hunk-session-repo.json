@@ -3,12 +3,12 @@
   "name": "hunk-session-repo",
   "description": "Ask for hunk session commands to name the repository with --repo, so notes land on this checkout's review.",
   "predicate": {
-    "cel": "cel.bind(args, site.args, (site.name == \"hunk\" && size(args) >= 2 && (args[0] == null ? null : args[0].static) == true && args[0].text == \"session\" && !((args[1] == null ? null : args[1].static) == true && args[1].text == \"list\") && !args.exists(a, a.static && (a.text == \"--repo\" || a.text.startsWith(\"--repo=\")))))",
+    "cel": "site.name == \"hunk\" && size(site.args) >= 2 && cel.bind(__t1, site.args[0], __t1 == null ? null : __t1.static) == true && site.args[0].text == \"session\" && !(cel.bind(__t2, site.args[1], __t2 == null ? null : __t2.static) == true && site.args[1].text == \"list\") && !site.args.exists(a, a.static && (a.text == \"--repo\" || a.text.startsWith(\"--repo=\")))",
     "context": 1,
     "source": {
       "language": "celscript",
       "file": "hunk-session-repo.ts",
-      "sha256": "956530387f9830cddf67e00de263b091119cb96448bbad7df9c3e7ba1f88914a",
+      "sha256": "ecbd1ef9b41a520e30c3f918328a104cc5420f1881ea5083c1d82cf7ad070b29",
       "compiler": "0.2.0"
     }
   },
@@ -16,7 +16,16 @@
     "type": "rewrite",
     "message": "Name the repository explicitly with --repo, so the command acts on this checkout's review and not another one.",
     "replacement": {
-      "argv": ["hunk", { "argsFrom": 0 }, "--repo", { "cwd": true }]
+      "argv": [
+        "hunk",
+        {
+          "argsFrom": 0
+        },
+        "--repo",
+        {
+          "cwd": true
+        }
+      ]
     }
   }
 }

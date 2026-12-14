@@ -13,7 +13,7 @@ loads, transpiles or runs a celscript source at decision time.
 
 The engine evaluates every predicate in one fixed CEL environment:
 
-- **Variables:** `site`, `commands`, `uncertainties`, `cwd` and `environment`, typed as in the
+- **Variables:** `site`, `commands`, `uncertainties`, `cwd`, `environment` and `truncated`, typed as in the
   [rule context](rule-context.md) for the context version the rule file declares.
 - **Standard functions and macros**, as far as the [conformance gate](#conformance-gate) admits
   them: operators, `size`, `in`, `has`, `all`, `exists`, `exists_one`, `map`, `filter`, type
@@ -64,12 +64,12 @@ units (`cel/cost`). The estimate is the sum over the expression of:
 
 - for each comprehension, the bound of the list it ranges over times one plus the cost of its body.
   The bounds are 128 for `args` and `argv`, 64 for `commands`, 32 for `context`, 16 for
-  `uncertainties`, 8 for `wrappers`, the source list's bound for a list produced by `filter` or
+  `uncertainties`, 8 for `wrappers` and function `names`, the source list's bound for a list produced by `filter` or
   `map`, and 4,096 for a list produced by `split`;
 - for each call to `matches`, twice the pattern's branching factor
   ([regular expressions](#regular-expressions));
 - for each `+` whose operands are strings or lists, the sum of the operands' size bounds: 4,096
-  for a word's text, a wrapper entry or a construct's name, a literal's length, a list's bound,
+  for a word's text, a wrapper entry or a function name, a literal's length, a list's bound,
   and for the result of another `+` the bound it produces. A concatenation that includes a word
   therefore costs at least 4,096, and one with two words is over the budget, because `+` copies its
   operands;
@@ -95,8 +95,8 @@ than the slowest of these per unit charged, 4,000 units is at most about 4 ms, u
 | `site.args.exists(a, site.args.exists(b, …))`                                    | 128 × (1 + 128) = 16,512    | refused |
 | `site.args.exists(a, a.static && a.text + "=" == "--x=")`                        | 128 × (1 + 4,097) = 524,544 | refused |
 
-A predicate that needs to look at every argument of every site is written per site instead,
-against `site`, which the engine evaluates for every site anyway.
+A predicate that needs every argument of every eligible site should use `site` and allow
+evaluation to run separately for each candidate site.
 
 The estimate is an upper bound on typical cost, not on every run. In the
 [measurements](appendix-evaluator-measurements.md#iteration-cost), a predicate estimated at 3,968
@@ -113,9 +113,16 @@ and a pattern outside this subset fails validation (`cel/pattern`):
 - it is ASCII only;
 - it starts with `^`, and so does every alternative at its top level (`^a|^b`, never `^a|b`), so
   that no branch is tried at every start position;
-- it uses only literal characters, escapes of punctuation, the classes `\d` and `\w`, bracket
-  expressions without negation, the anchors `^` and `$`, alternation, capturing and
-  non-capturing groups, and the quantifiers `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}`;
+- it uses only literal ASCII characters, the classes `\d` and `\w`, the anchors `^` and `$`,
+  alternation, capturing and non-capturing groups, and the quantifiers
+  `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}`. Each explicit count is an integer from 0 to
+  1,000, and `n <= m` in `{n,m}`, which keeps counted forms within RE2's limits;
+- a backslash may quote `\`, `^`, `$`, `.`, `|`, `?`, `*`, `+`, `(`, `)`, `[`, `]`,
+  `{`, or `}`; within a bracket expression it may also quote `-`. Bracket expressions are
+  nonempty positive sets of ASCII literals, ASCII ranges with literal endpoints, or the two
+  admitted classes. Exclude nested brackets and POSIX named classes such as `[[:alpha:]]`;
+- parse the pattern with neither inline nor external flags. Both anchors refer to the whole word.
+  Reject malformed patterns and stacked or lazy quantifiers;
 - a quantifier other than `?` applies only to a single character, escape or bracket expression,
   never to a group;
 - at most one quantifier is unbounded (`*`, `+` or `{n,}`);
@@ -139,7 +146,7 @@ The subset closes the two ways a pattern could behave differently from its autho
   out (`[A-Za-z0-9_-]`).
 
 The context has no raw command text, so `matches` only ever runs over resolved words, for example
-`site.args.exists(a, a.static && a.text.matches("^repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/"))`.
+`site.args.exists(a, a.static && a.text.matches("^repos/[A-Za-z0-9_.-]+/"))`.
 
 ## Authoring in celscript
 
@@ -240,9 +247,11 @@ The gate's corpus must include, at least:
   both evaluators handle;
 - for [regular expressions](#regular-expressions): every allowed construct over words that contain
   a carriage return, a line feed, U+2028, U+00A0 and a character outside the Basic Multilingual
-  Plane, where the two engines disagree for the constructs the subset leaves out; and, as
-  validation cases that must be refused, `^(a|a)+$`, `^(a|aa)+$`, `^(a+)+$`, `^-[a-z]*n[a-z]*$`,
-  an unanchored `a*b`, an unanchored branch `^x|a*b`, `.`, `[^a]` and `\s`;
+  Plane. Check the 1,000 boundary in each counted form. Refusal cases include
+  `^(a|a)+$`, `^(a|aa)+$`, `^(a+)+$`, `^-[a-z]*n[a-z]*$`,
+  an unanchored `a*b`, an unanchored branch `^x|a*b`, `.`, `[^a]`, `\s`,
+  `^[[:alpha:]]$`, and counts over 1,000 in each counted form (`^a{1001}$`, `^a{1001,}$`,
+  and `^a{1000,1001}$`);
 - for the [cost estimate](#cost): a string `+` with a word operand and an `in` against a
   256-element list, which must be estimated as described there;
 - predicates at the cost budget, evaluated over the largest contexts the bounds allow, which must
@@ -316,10 +325,19 @@ cheaper way past a deny rule than satisfying it: that requirement is stated in
 
 ### Rule cache
 
-**Proposed default:** the engine keeps one parsed handle per loaded rule, and reuses it for every
-evaluation. A handle is invalidated when its file's device, inode, modification time or size
-changes, and then only if the file's content hash also differs, so an atomic rename that writes the
-same bytes does not reparse. When a changed rule set fails to load, the [failure decision table](../glossary.md#fail-open--fail-closed) applies.
+**Proposed default:** reuse a parsed handle and validation results only for the same validation
+inputs. The key includes the file's content digest, name and scope, the effective wrapper and
+interpreter tables, dialect, the declared schema and context versions, and the validator build
+(including the CEL environment, limits and synthetic corpus). Include resolved paths or other
+configuration values wherever a validation check reads them. Validate against one snapshot.
+Rescan and read the applicable rule and settings files when taking it. File metadata can guide
+discovery but cannot substitute for content identity. A settings change invalidates the affected
+validation keys, including refusals, even when no rule file changed.
+
+Choose the mode from current settings. Compute readiness and other informational annotations each
+time they are needed. A fresh `validate` and a daemon with the same inputs report the same
+validation results. A configuration that fails to load follows
+[registration's refusal rules](registration.md#what-refused-means).
 
 ## Shipping celscript
 

@@ -31,7 +31,7 @@
       }
     },
     "construct": {
-      "description": "A rule context construct; a function construct's name is recorded as \"<name>\".",
+      "description": "A projected construct. A function frame records a placeholder for each name.",
       "type": "object",
       "required": ["kind"],
       "properties": {
@@ -52,8 +52,19 @@
             "coproc"
           ]
         },
-        "name": { "const": "<name>" }
-      }
+        "names": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "const": "<name>" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "function" } } },
+          "then": { "required": ["names"] },
+          "else": { "not": { "required": ["names"] } }
+        }
+      ]
     },
     "shape": {
       "type": "object",
@@ -100,7 +111,8 @@
         "sites",
         "readiness",
         "retried",
-        "error"
+        "unchecked",
+        "modeReason"
       ],
       "additionalProperties": false,
       "properties": {
@@ -114,10 +126,7 @@
             "not-matched",
             "justified",
             "not-ready",
-            "truncated",
-            "error",
-            "timeout",
-            "not-evaluated",
+            "unchecked",
             "disabled"
           ]
         },
@@ -142,8 +151,34 @@
           }
         },
         "retried": { "type": "boolean" },
-        "error": { "type": ["string", "null"] }
-      }
+        "unchecked": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["site", "cause", "error"],
+            "additionalProperties": false,
+            "properties": {
+              "site": { "type": ["integer", "null"], "minimum": 0 },
+              "cause": {
+                "enum": ["truncated", "error", "timeout", "not-evaluated"]
+              },
+              "error": { "$ref": "#/$defs/nullableString" }
+            },
+            "if": { "properties": { "cause": { "const": "error" } } },
+            "then": {
+              "properties": { "error": { "type": "string", "minLength": 1 } }
+            },
+            "else": { "properties": { "error": { "type": "null" } } }
+          }
+        },
+        "modeReason": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "if": { "properties": { "mode": { "const": "shadow" } } },
+      "then": { "properties": { "shown": { "const": false } } }
     },
     "decision": {
       "type": "object",
@@ -163,7 +198,8 @@
         "rules",
         "justifications",
         "proposed",
-        "timing"
+        "timing",
+        "truncated"
       ],
       "additionalProperties": false,
       "properties": {
@@ -199,7 +235,14 @@
         },
         "command": {
           "type": "object",
-          "required": ["digest", "shape", "text", "truncated"],
+          "required": [
+            "digest",
+            "shape",
+            "text",
+            "truncated",
+            "textBytes",
+            "textTruncated"
+          ],
           "additionalProperties": false,
           "properties": {
             "digest": {
@@ -210,14 +253,28 @@
               "anyOf": [{ "$ref": "#/$defs/shape" }, { "type": "null" }]
             },
             "text": { "$ref": "#/$defs/nullableString" },
-            "truncated": { "type": "boolean" }
-          }
+            "truncated": { "type": "boolean" },
+            "textBytes": { "type": ["integer", "null"], "minimum": 0 },
+            "textTruncated": { "type": "boolean" }
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "text": { "type": "null" } } },
+              "then": {
+                "properties": {
+                  "textBytes": { "type": "null" },
+                  "textTruncated": { "const": false }
+                }
+              },
+              "else": { "properties": { "textBytes": { "type": "integer" } } }
+            }
+          ]
         },
-        "analysis": {
-          "enum": ["ok", "parse-error", "analysis-error"]
-        },
+        "analysis": { "enum": ["ok", "parse-error", "analysis-error"] },
         "verdict": { "$ref": "#/$defs/verdict" },
-        "shadowVerdict": { "$ref": "#/$defs/verdict" },
+        "shadowVerdict": {
+          "anyOf": [{ "$ref": "#/$defs/verdict" }, { "type": "null" }]
+        },
         "rules": { "type": "array", "items": { "$ref": "#/$defs/ruleEntry" } },
         "justifications": {
           "type": "array",
@@ -248,20 +305,39 @@
           }
         },
         "proposed": {
-          "anyOf": [
-            { "type": "null" },
-            {
-              "type": "object",
-              "required": ["rule", "kind", "shape", "text"],
-              "additionalProperties": false,
-              "properties": {
-                "rule": { "$ref": "#/$defs/ruleName" },
-                "kind": { "enum": ["suggestion", "replacement"] },
-                "shape": { "$ref": "#/$defs/shape" },
-                "text": { "$ref": "#/$defs/nullableString" }
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "rule",
+              "kind",
+              "shape",
+              "text",
+              "textBytes",
+              "textTruncated"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "rule": { "$ref": "#/$defs/ruleName" },
+              "kind": { "enum": ["suggestion", "replacement"] },
+              "shape": { "$ref": "#/$defs/shape" },
+              "text": { "$ref": "#/$defs/nullableString" },
+              "textBytes": { "type": ["integer", "null"], "minimum": 0 },
+              "textTruncated": { "type": "boolean" }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "text": { "type": "null" } } },
+                "then": {
+                  "properties": {
+                    "textBytes": { "type": "null" },
+                    "textTruncated": { "const": false }
+                  }
+                },
+                "else": { "properties": { "textBytes": { "type": "integer" } } }
               }
-            }
-          ]
+            ]
+          }
         },
         "timing": {
           "type": "object",
@@ -271,7 +347,8 @@
             "totalMs": { "type": "number", "minimum": 0 },
             "evaluationMs": { "type": "number", "minimum": 0 }
           }
-        }
+        },
+        "truncated": { "type": "boolean" }
       }
     },
     "load": {
@@ -286,7 +363,8 @@
         "file",
         "rule",
         "status",
-        "findings"
+        "findings",
+        "truncated"
       ],
       "additionalProperties": false,
       "properties": {
@@ -296,7 +374,9 @@
         "engine": { "$ref": "#/$defs/engine" },
         "scope": { "$ref": "#/$defs/scope" },
         "path": { "type": "string", "minLength": 1 },
-        "file": { "$ref": "#/$defs/fileDigest" },
+        "file": {
+          "anyOf": [{ "$ref": "#/$defs/fileDigest" }, { "type": "null" }]
+        },
         "rule": {
           "anyOf": [{ "$ref": "#/$defs/ruleName" }, { "type": "null" }]
         },
@@ -304,8 +384,10 @@
         "findings": {
           "type": "array",
           "minItems": 1,
+          "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z]+/[a-z0-9-]+$" }
-        }
+        },
+        "truncated": { "type": "boolean" }
       }
     }
   }

@@ -4,11 +4,11 @@
 
 Rules come from three scopes. Their directories are defined in [registration](registration.md).
 
-| Scope   | Holds                                                          | Applies to                                     |
-| ------- | -------------------------------------------------------------- | ---------------------------------------------- |
-| user    | A person's own conventions, and rules tools register for them. | Every decision for that user.                  |
-| project | Shared conventions, committed with the project.                | Decisions whose project root is that project.  |
-| local   | One checkout's private adjustments, never committed.           | Decisions whose project root is that checkout. |
+| Scope   | Holds                                                          | Applies to                                                 |
+| ------- | -------------------------------------------------------------- | ---------------------------------------------------------- |
+| user    | A person's own conventions, and rules tools register for them. | Every decision for that user.                              |
+| project | Shared conventions, committed with the project.                | Decisions whose project root is that project.              |
+| local   | Private adjustments shared by worktrees of one repository.     | Decisions whose worktree shares that Git common directory. |
 
 Rule scope is separate from installation scope. Installing command-steering for a user or for a
 project decides which sessions run the engine; it does not decide which rules apply.
@@ -57,15 +57,15 @@ Contributions are shown in a fixed order: by scope (local, project, user), then 
 
 Every rule is in one of three modes:
 
-| Mode       | Effect                                                                                                                                                                                              |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enforce`  | The rule is evaluated and its contribution counts.                                                                                                                                                  |
-| `shadow`   | The rule is evaluated and its would-be contribution is [recorded](decision-records.md#shadow-decisions), but it has no effect on the decision, on the message, or on which suggestions are offered. |
-| `disabled` | The rule is not evaluated. It still loads and is still validated.                                                                                                                                   |
+| Mode       | Effect                                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enforce`  | The rule is evaluated and its contribution counts.                                                                                                                                                                  |
+| `shadow`   | Best-effort [evaluation after the reply](evaluation.md#pipeline) for the [record](decision-records.md#shadow-decisions). It uses separate capacity and has no effect on the live decision, message, or suggestions. |
+| `disabled` | The rule is not evaluated. It still loads and is still validated.                                                                                                                                                   |
 
 A rule's mode comes from the first of these that names it:
 
-1. an entry in the **local** settings file, for decisions in that checkout;
+1. an entry in the **local** settings file, for decisions in any worktree with that Git common directory;
 2. an entry in the **user** settings file;
 3. the rule file's own `mode` field;
 4. otherwise `enforce`.
@@ -110,6 +110,6 @@ User and local scope each have one settings file, `<root>/settings.json`. The JS
 | `environment` | yes  | no    | `machineClass`, the label behind the [environment fact](rule-context.md#environment-facts).                                                   |
 | `records`     | yes  | no    | [Decision record settings](decision-records.md#settings).                                                                                     |
 
-A settings file that names a field its scope does not allow is refused. A refused settings file
-keeps its last loaded version in force, as [registration](registration.md#what-refused-means)
-describes, because dropping it would switch disabled rules back on.
+A settings file that names a field its scope does not allow is refused. The
+[configuration fails to load](registration.md#what-refused-means) until the settings file is
+corrected or removed.

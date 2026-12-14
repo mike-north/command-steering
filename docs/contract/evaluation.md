@@ -5,30 +5,38 @@ How one decision is made, from the command the host reports to the response the 
 ## Pipeline
 
 1. **Parse and analyze.** Build the [rule context](rule-context.md) from sh-ast and sh-analysis.
-   An input that can't be analyzed is handled as [unanalyzable input](#unanalyzable-input).
+   Handle failures as [unanalyzable input](#unanalyzable-input).
 2. **Read justification markers** from the leading comments ([justification](#justification)).
-3. **Select candidates.** For each command site, the candidate rules are the loaded rules not in
-   `disabled` [mode](scopes.md#rule-modes) whose [anchors](registration.md#anchoring) include the
-   site's command name, its full effective command, one of its wrappers, or the reason its
-   effective command is unknown. **Proposed default:** selection uses the site's whole wrapper chain and the full text of
-   its effective command, before any [bound](rule-context.md#bounds) applies, so a wrapper past the
-   eighth still makes its rules candidates.
-4. **Evaluate predicates**, once per candidate rule per site, in verdict order: deny rules over
-   every site first, then block, rewrite and nudge. A rule matches the input when its predicate is
-   true for at least one site. Each evaluation runs in a worker with a deadline
-   ([isolation](matching.md#isolation-and-deadline)). A rule whose result can't be established for
-   a site is [unchecked](#unchecked-rules).
+3. **Select enforcing candidates.** For each site, select rules in `enforce` [mode](scopes.md#rule-modes)
+   whose [anchors](registration.md#anchoring) include its command name, full effective command,
+   a wrapper, or the reason its effective command is unknown. Use the full facts before
+   [bounds](rule-context.md#bounds) apply, including the entire wrapper chain.
+4. **Evaluate predicates** for those candidates in verdict order: deny over every site first,
+   then block, rewrite and nudge. Each evaluation runs in a worker with a
+   [deadline](matching.md#isolation-and-deadline). Accept either boolean result only when the
+   predicate is [safe for all the bounds hit](rule-context.md#bounds) in that evaluation. Otherwise
+   the rule is [unchecked](#unchecked-rules) for that site. A rule matches when its predicate has
+   an accepted true result for at least one site.
 5. **Check readiness** of the tools each matched rule requires ([readiness](readiness.md)).
 6. **Apply justifications** to matched blocks.
-7. **Render suggestions and replacements**, and evaluate each rendered candidate
-   ([suggestions and rewrites](#suggestions-and-rewrites)).
-8. **Combine** the contributions of `enforce` rules into one verdict
-   ([scopes and verdicts](scopes.md#verdicts)). Shadow rules go through steps 3 to 7 and are set
-   aside here.
-9. **Respond** in the host's format, then write the [decision record](decision-records.md).
+7. **Render suggestions and replacements**, and evaluate each rendered candidate using enforcing
+   rules only ([suggestions and rewrites](#suggestions-and-rewrites)).
+8. **Combine** enforcing contributions and enforcing evaluation failures
+   ([scopes and verdicts](scopes.md#verdicts)).
+9. **Respond** in the host's format. After releasing the reply, schedule best-effort shadow work
+   and write the [decision record](decision-records.md).
 
-Steps 1 to 8 happen in one engine invocation. The record is written after the response and never
-delays it.
+Live evaluation ends when the reply is released. Shadow validation, candidate selection,
+context transfer, evaluation, and record writing use separate, best-effort capacity after reply
+release. Shadow work never uses a live worker or delays a reply, including replies to later
+requests. Skip unfinished shadow work if its capacity is unavailable or its
+[budget](#deadline) expires. A skipped shadow check has no live failure effect.
+The [record](decision-records.md#shadow-decisions) describes the result available for comparison.
+
+**Acceptance case.** With an enforcing rewrite and a shadow deny that exhausts its budget, the
+live reply must offer the same rewrite as with shadow disabled. The record reports the unfinished
+shadow evaluation. A parse failure with only a shadow deny must use the enforcing failure policy
+for an empty rule set.
 
 ## Justification
 
@@ -36,7 +44,7 @@ A justification lets a block whose action has `exits.justify: true` pass. The ma
 integration guide's:
 
 ```text
-^# command-steering:justify (?<rule>[a-z][a-z0-9-]*) -- (?<reason>\S(?:[^\r\n]*\S)?)$
+^# command-steering:justify (?<rule>[a-z][a-z0-9-]{0,63}) -- (?<reason>\S(?:[^\r\n]*\S)?)$
 ```
 
 - **Only real leading comments count.** A marker counts only when it is a comment node in the
@@ -47,9 +55,9 @@ integration guide's:
   and `exits.justify: true`, and to nothing else. A reason never clears another rule. A marker
   naming a nudge, rewrite or deny, a rule that did not match, or no rule at all, has no effect, and
   the decision record lists it as ignored.
-- **The reason is checked only for presence.** **Proposed default:** a reason must be non-empty
-  (the grammar guarantees that) and must not be a placeholder: a reason that starts with `<` and
-  ends with `>`, as the retry forms steering renders do, is ignored. There is no minimum length.
+- **Reason limits.** A reason has 1–500 Unicode code points. The grammar requires a non-empty
+  reason. A longer reason or a placeholder that starts with `<` and ends with `>` is ignored.
+  The record retains its length and digest when available.
 - **A justified block contributes `continue`.** Other rules are unaffected: a justified retry of
   one rule never overrides another rule's block or deny.
 - **A marker applies to the input it is part of**, not to the session or later commands.
@@ -73,13 +81,11 @@ acceptance case.
 
 A rule offers a runnable command only when steering can stand behind it.
 
-1. **Render.** A [template](rule-file.md#command-templates) renders only from static words of the
-   matched site and a known `cwd`, and only when the input is a single command site with no
-   uncertainties.
-2. **Evaluate the candidate.** The rendered command is evaluated through the full rule set, with
-   the same working directory and no justification markers. It is offered only when its verdict is
-   `continue` or `nudge`. Candidates are evaluated one level deep: a candidate's own suggestions are
-   not rendered. Shadow rules do not affect this check.
+1. **Render.** Apply the [template's whole-input checks](rule-file.md#command-templates). Use
+   the matched site's full static facts and require a known `cwd` when the template uses it.
+2. **Evaluate the candidate.** Evaluate the rendered command against enforcing rules in the same
+   working directory. Apply no justification markers during this check. Offer it only when its
+   verdict is `continue` or `nudge`. Evaluate one level deep, with candidate suggestions suppressed.
 3. **Fall back when it can't be offered.** A fallback never lowers the verdict a rule contributes:
    whether a runnable form can be offered depends on the shape of the input, which the command
    controls, so it must not decide whether the command runs.
@@ -116,8 +122,10 @@ A rule is **unchecked** when its result could not be established. Causes include
 exhausted engine budget (`not-evaluated`). The [failure decision table](../glossary.md#fail-open--fail-closed)
 defines affected rules, failure direction and messages. In particular, an unchecked hard deny
 fails closed; a nudge or challenge resolving to allow fails open, as does a standalone rewrite
-under the proposed default. Completed decisions remain in effect. An unchecked rule is not a
-matched rule, and its ordinary exits do not establish the result of its predicate.
+under the proposed default. Apply this policy to unchecked enforcing sites even when the same rule
+matches another site. Completed decisions remain in effect. An unchecked evaluation establishes
+neither a match nor a non-match, and its ordinary exits cannot clear the failure. Unchecked shadow
+work contributes only to the record.
 
 The decision record lists unchecked rules and their causes. The following remedies supplement the
 failure messages required by the failure decision table.
@@ -138,9 +146,10 @@ failure messages required by the failure decision table.
 ## Unanalyzable input
 
 When sh-ast cannot parse input or sh-analysis cannot analyze it, evaluation cannot start. Apply
-the [failure decision table](../glossary.md#fail-open--fail-closed) to all active rules; do not
-infer command sites or anchors by scanning the raw text. Record the analysis failure and the
-affected rules on a best-effort basis.
+the [failure decision table](../glossary.md#fail-open--fail-closed) to all enforcing rules; do not
+infer command sites or anchors by scanning the raw text. Record the analysis failure and affected
+rules on a best-effort basis. When shadow comparison runs, apply the same failure table to its
+rules for the counterfactual only.
 
 ## Failure behavior
 
@@ -182,10 +191,12 @@ microsecond, and a cold process with the evaluator at about 51 ms median.
 | The shim stops waiting for an answer, leaving the rest for output, at | 250 ms |
 | Engine budget, from receiving a request to sending its reply          | 100 ms |
 | Deadline for one predicate evaluation                                 | 5 ms   |
+| Separate shadow budget, starting after reply release                  | 100 ms |
 
 The total deadline is about four times the slowest measured normal path (daemon start, p95
 75 ms), leaving room for real analysis, rule evaluation and slower machines, and stays far below
 any host timeout the [integration guide](../integration-guide.md) shows. The engine checks its
 budget between evaluations, a worker deadline bounds each evaluation, and the shim's deadline is the
-backstop for everything else. These budgets must be measured again with the real engine on
+backstop for the live reply. Shadow work uses its own deadline and may be skipped if running it
+would compete with live work. These budgets must be measured again with the real engine on
 supported lower-end machines before they become release gates.
