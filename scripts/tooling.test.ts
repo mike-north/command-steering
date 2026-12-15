@@ -786,15 +786,67 @@ await test("an analysis warning fails in both modes instead of pointing at fix:a
     typed,
     {
       ...wiredFiles,
+      "dist/index.d.ts":
+        "/** The public greeting. @public @notATsdocTag */\nexport declare function greet(): string;\n",
+    },
+    (run) => {
+      for (const local of [true, false]) {
+        const result = run(local);
+        assert.notEqual(result.status, 0, result.output);
+        assert.match(result.output, /0 error\(s\) and 1 analysis warning/);
+        assert.doesNotMatch(result.output, /fix:api-report/);
+      }
+    },
+  );
+});
+
+await test("an export without a release tag is an error in both modes", async () => {
+  await coverageWorkspace(
+    typed,
+    {
+      ...wiredFiles,
       "dist/index.d.ts": "export declare function greet(): string;\n",
     },
     (run) => {
       for (const local of [true, false]) {
         const result = run(local);
         assert.notEqual(result.status, 0, result.output);
-        assert.match(result.output, /1 analysis warning/);
+        assert.match(result.output, /ae-missing-release-tag/);
+        assert.match(result.output, /1 error\(s\)/);
         assert.doesNotMatch(result.output, /fix:api-report/);
       }
+    },
+  );
+});
+
+await test("an @internal export without a leading underscore is an error, not a report comment", async () => {
+  await coverageWorkspace(
+    typed,
+    {
+      ...wiredFiles,
+      "dist/index.d.ts":
+        "/** The internal greeting. @internal */\nexport declare function greet(): string;\n",
+    },
+    (run) => {
+      for (const local of [true, false]) {
+        const result = run(local);
+        assert.notEqual(result.status, 0, result.output);
+        assert.match(result.output, /ae-internal-missing-underscore/);
+        assert.match(result.output, /1 error\(s\)/);
+        assert.doesNotMatch(result.output, /fix:api-report/);
+      }
+    },
+  );
+  await coverageWorkspace(
+    typed,
+    {
+      ...wiredFiles,
+      "dist/index.d.ts":
+        "/** The internal greeting. @internal */\nexport declare function _greet(): string;\n",
+    },
+    (run) => {
+      const result = run(true);
+      assert.equal(result.status, 0, result.output);
     },
   );
 });
