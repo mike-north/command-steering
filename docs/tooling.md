@@ -51,8 +51,7 @@ in `mike-north/command-steering` only:
    Immediately before publication, the clean-tree check rejects unstaged and staged changes and
    untracked files that Git does not ignore. Ignored build outputs are allowed.
 3. With no pending changesets and no unpublished public package, no mode is selected and the workflow
-   does nothing. Private packages are neither versioned nor tagged by Changesets. This is the state
-   today: no public package exists.
+   does nothing. Private packages are neither versioned nor tagged by Changesets.
 
 The workflow uses the three sub-actions of `changesets/action` (select-mode, version, publish), each
 pinned to the v2.1.2 commit. It grants no permissions by default; only the publish job has the `npm`
@@ -66,7 +65,7 @@ checks the workflow, the Changesets configuration, the clean-tree gate and the n
 ## Future package API reports and documentation
 
 This private workspace root contains only development scripts and has no programmatic API to
-document. There are currently no workspace packages. Each future package with any programmatic API
+document. Each workspace package with any programmatic API
 must extend `../../api-extractor-base.json` in its `api-extractor.json`. A package exposing only a
 CLI or plugin manifest is exempt and must state that exemption in its own README.
 
@@ -106,4 +105,4 @@ Packages are published unscoped, or under a project organization scope.
 
 CI runs `pnpm build` before `pnpm check:api-report`. Report drift fails CI. `pnpm build:docs`
 recursively regenerates markdown for packages that provide the script; it is deliberately separate
-from validation. No package or API docs are generated until an API surface exists.
+from validation.

@@ -411,6 +411,17 @@ await test("pnpm check rejects an implicit any in its maintained test helper", a
       await copyFile(path, target);
     }
     await cp("node_modules", join(root, "node_modules"), { recursive: true });
+    // The package API check reads built declarations, which are not tracked.
+    await cp(
+      "packages/command-steering/dist",
+      join(root, "packages/command-steering/dist"),
+      { recursive: true },
+    );
+    await cp(
+      "packages/command-steering/node_modules",
+      join(root, "packages/command-steering/node_modules"),
+      { recursive: true },
+    );
     const path = join(root, "scripts/tooling.test.ts");
     const source = await readFile(path, "utf8");
     const typed =

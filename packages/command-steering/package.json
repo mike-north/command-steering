@@ -1,0 +1,28 @@
+{
+  "name": "command-steering",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-test-module-mocks --test test/*.test.ts"
+  },
+  "dependencies": {
+    "sh-analysis": "0.5.0",
+    "sh-ast": "^0.14.0"
+  },
+  "devDependencies": {
+    "ajv": "8.17.1",
+    "yaml": "2.9.1"
+  }
+}
