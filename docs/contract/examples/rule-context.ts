@@ -9,8 +9,8 @@
  */
 
 /**
- * Why a word has no static text. sh-analysis `WordResolutionReason`, plus `oversized` for a
- * static word longer than 4,096 characters, as a predicate that is not prefix-safe sees it.
+ * Why a projected word has no static text. The view can carry `oversized` as metadata for
+ * omitted text. CEL reason observations use the original sh-analysis value.
  */
 export type WordReason =
   | "expansion"

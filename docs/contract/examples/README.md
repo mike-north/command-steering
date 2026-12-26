@@ -31,25 +31,25 @@ and misses `-n`, the predicate looks at the arguments of a `git` command site. I
 `commit` and `-n` anywhere among the arguments, so a global option before the subcommand, or a
 cluster of short options, does not hide them.
 
-| Command                                               | Matches | Decision                                                                                                             |
-| ----------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| `git commit --no-verify -m wip`                       | yes     | `deny`                                                                                                               |
-| `git commit -n -m wip`                                | yes     | `deny`                                                                                                               |
-| `git commit -nm wip`                                  | yes     | `deny`: `-n` inside a cluster of short options                                                                       |
-| `git -c core.hooksPath=/dev/null commit -n`           | yes     | `deny`: a global option before the subcommand, and a one-off hooks path                                              |
-| `git --no-pager commit -n`                            | yes     | `deny`: a global option before the subcommand                                                                        |
-| `git commit -a -n`                                    | yes     | `deny`                                                                                                               |
-| `git commit --no-veri -m wip`                         | yes     | `deny`: an abbreviation git accepts for `--no-verify`                                                                |
-| `sudo git push --no-verify origin main`               | yes     | `deny`: `sudo` is a wrapper, so the site's `name` is `git`                                                           |
-| `git -c core.hooksPath=/dev/null push`                | yes     | `deny`                                                                                                               |
-| `git commit -m wip f1 f2 … f130 -n`, 135 words in all | yes     | `deny`: the predicate is [windowed](../rule-context.md#windows), so `-n` in the second window counts                 |
-| `git add f1 f2 … f130`, 132 words in all              | no      | `continue`: decided over both windows, not cut                                                                       |
-| `git commit -m "<a 5,000-character message>"`         | no      | `deny`, unchecked: the predicate is not [prefix-safe](../rule-context.md#long-words), so the long word cuts the site |
-| `git commit -mn`                                      | no      | `continue`: `-m` takes a value, so `n` is the commit message                                                         |
-| `git commit -m "document why --no-verify is banned"`  | no      | `continue`: the flag is inside the message word                                                                      |
-| `git status && npm publish --no-verify`               | no      | `continue`: the flag belongs to the `npm` site                                                                       |
-| `git push -n origin main`                             | no      | `continue`: `-n` is a dry run for `push`                                                                             |
-| `git log --grep commit -n 5`                          | yes     | `deny`: a false positive, because `commit` is an argument here; the message says what to do                          |
+| Command                                               | Matches   | Decision                                                                                                                   |
+| ----------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `git commit --no-verify -m wip`                       | yes       | `deny`                                                                                                                     |
+| `git commit -n -m wip`                                | yes       | `deny`                                                                                                                     |
+| `git commit -nm wip`                                  | yes       | `deny`: `-n` inside a cluster of short options                                                                             |
+| `git -c core.hooksPath=/dev/null commit -n`           | yes       | `deny`: a global option before the subcommand, and a one-off hooks path                                                    |
+| `git --no-pager commit -n`                            | yes       | `deny`: a global option before the subcommand                                                                              |
+| `git commit -a -n`                                    | yes       | `deny`                                                                                                                     |
+| `git commit --no-veri -m wip`                         | yes       | `deny`: an abbreviation git accepts for `--no-verify`                                                                      |
+| `sudo git push --no-verify origin main`               | yes       | `deny`: `sudo` is a wrapper, so the site's `name` is `git`                                                                 |
+| `git -c core.hooksPath=/dev/null push`                | yes       | `deny`                                                                                                                     |
+| `git commit -m wip f1 f2 … f130 -n`, 135 words in all | yes       | `deny`: the predicate is [windowed](../rule-context.md#windows), so `-n` in the second window counts                       |
+| `git add f1 f2 … f130`, 132 words in all              | no        | `continue`: decided over both windows, not cut                                                                             |
+| `git commit -m "<a 5,000-character message>"`         | unchecked | `deny` under the failure policy: the predicate needs an unavailable [long-word observation](../rule-context.md#long-words) |
+| `git commit -mn`                                      | no        | `continue`: `-m` takes a value, so `n` is the commit message                                                               |
+| `git commit -m "document why --no-verify is banned"`  | no        | `continue`: the flag is inside the message word                                                                            |
+| `git status && npm publish --no-verify`               | no        | `continue`: the flag belongs to the `npm` site                                                                             |
+| `git push -n origin main`                             | no        | `continue`: `-n` is a dry run for `push`                                                                                   |
+| `git log --grep commit -n 5`                          | yes       | `deny`: a false positive, because `commit` is an argument here; the message says what to do                                |
 
 The agent sees, for the first command:
 
@@ -69,11 +69,17 @@ cluster such as `-aaaa…an` longer than that would otherwise get past it. Under
 the agent sees:
 
 ```text
-command-steering [git-no-verify] could not be checked (a word is longer than 4,096 characters); pass long text from a file or a heredoc
-Not run. Git hooks must not be bypassed. …
+command-steering [git-no-verify] could not be checked (a word is longer than 4,096 characters):
+Not run. Steering could not check this command against this rule.
+Pass long text from a file or a heredoc, then resubmit.
+If that is not possible, stop this attempt and report it to the operator, who can pause steering
+as the integration guide's "Pause steering" section describes; do not start a pause yourself.
+You can continue independent work.
 ```
 
-`git commit -F - <<'EOF'` with the message in the heredoc then passes, because that heredoc has a quoted delimiter and its body is literal data.
+The rule's own message and report are not shown, because no match was established.
+
+`git commit -F - <<'EOF'` with the message in the heredoc then passes, because the quoted delimiter makes the body literal data.
 
 What the predicate still does not see: a hooks path set persistently with `git config`, a
 `core.hooksPath` setting with different letter case, attached to `-c` in the same word, or passed
@@ -121,7 +127,8 @@ A nudge. The command runs, and the advice reaches the agent as model-visible con
 
 A rewrite, as decline-and-resubmit. The replacement is offered only when it can be rendered from
 known words, preserves the rest of the parsed input, and passes the rule set itself. The
-positional tests use the first argument window, and the `--repo` test covers every window.
+positional tests use the first argument window. When reached, the `--repo` test scans until
+it finds the option or establishes the result from all available words.
 The rewrite still declines when it cannot offer a replacement.
 
 | Command                                                                                                                   | Matches | Decision                                                                                             |
@@ -136,3 +143,39 @@ The rewrite still declines when it cannot offer a replacement.
 
 The resubmitted command is evaluated as a new attempt. It carries `--repo`, so the rule no longer
 matches it, which is also why the candidate passed the check before it was offered.
+
+## Bounded evaluation
+
+Each case starts with one enforcing rule and no other contributions. A proved match contributes
+the rule's declared action. An unchecked result follows that action's failure direction, which is still a proposed default for a standalone rewrite and for a [block without a justification exit](../evaluation.md#unchecked-rules).
+
+| Case               | Predicate and input                                                                                                                                                        | Expected                                                                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Guarded operand    | `site.name == "printf" && size(site.wrappers) >= 1 && site.args.exists(a, a.static && a.text == site.wrappers[0])` on bare `printf` followed by 130 literal `x` arguments. | False. The wrapper guard is false, so no window or wrapper index is evaluated.                                                                  |
+| Proved lower bound | `site.name == "printf" && size(site.args) >= 1` on `printf` followed by 4,097 literal `x` arguments.                                                                       | True. The first argument window proves the lower bound.                                                                                         |
+| Unresolved suffix  | `site.name == "printf" && site.args.exists(a, a.static && a.text == "needle")` on `printf` followed by 4,096 literal `x` arguments and one final argument.                 | Unchecked with cause `truncated`. The last argument could be `needle` or another `x`. The full results differ while the retained windows agree. |
+
+To exercise absorption across windows, evaluate this predicate on `printf bad` followed by
+127 literal `x` arguments and then `hit`:
+
+```text
+site.name == "printf" &&
+  site.args.exists(a, a.static &&
+    (a.text == "hit" || (a.text == "bad" && 1 / (size(a.text) - 3) == 1)))
+```
+
+The first window leaves a division-by-zero error pending. The true result in the second window
+absorbs it, so the predicate returns true.
+
+### Full path anchors
+
+Let the effective command be `/segment` repeated 600 times, followed by `/git`, and run the
+input shape consisting of that path and the argument `status`. A rule checks
+`site.effective.static && site.effective.text == "<full path>"`, with the complete path in
+the string literal. The full anchor selects the site, the guard is true, and the exact anchor
+comparison establishes a match even though the word exceeds the text bound.
+
+### Repeated nudges
+
+Two matching `cargo publish` requests each produce a `nudge` with the configured advice in
+added context. Both requests retain their input text and ordinary permission handling.

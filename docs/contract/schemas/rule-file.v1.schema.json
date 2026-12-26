@@ -208,7 +208,13 @@
             "required": ["name", "path", "sha256"],
             "additionalProperties": false,
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "name": {
+                "description": "Unique within the rule. The name 'registry' is reserved for the registry entry in records and reports.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "not": { "const": "registry" }
+              },
               "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
               "sha256": { "$ref": "#/$defs/sha256" }
             }
