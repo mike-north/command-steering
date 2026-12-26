@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "hunk-session-repo",
+  "description": "Ask for hunk session commands to name the repository with --repo, so notes land on this checkout's review.",
+  "predicate": {
+    "cel": "site.name == \"hunk\" && size(site.args) >= 2 && cel.bind(__t1, site.args[0], __t1 == null ? null : __t1.static) == true && site.args[0].text == \"session\" && !(cel.bind(__t2, site.args[1], __t2 == null ? null : __t2.static) == true && site.args[1].text == \"list\") && !site.args.exists(a, a.static && (a.text == \"--repo\" || a.text.startsWith(\"--repo=\")))",
+    "context": 1,
+    "source": {
+      "language": "celscript",
+      "file": "hunk-session-repo.ts",
+      "sha256": "ecbd1ef9b41a520e30c3f918328a104cc5420f1881ea5083c1d82cf7ad070b29",
+      "compiler": "0.2.0"
+    }
+  },
+  "action": {
+    "type": "rewrite",
+    "message": "Name the repository explicitly with --repo, so the command acts on this checkout's review and not another one.",
+    "replacement": {
+      "argv": [
+        "hunk",
+        {
+          "argsFrom": 0
+        },
+        "--repo",
+        {
+          "cwd": true
+        }
+      ]
+    }
+  }
+}

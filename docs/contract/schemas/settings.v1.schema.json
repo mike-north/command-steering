@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "command-steering settings file, version 1",
+  "description": "A user or local settings file: rule mode entries, custom wrappers, and (user scope only) environment and record settings. See docs/contract/scopes.md#settings-files. Which fields a scope allows is checked by validate (settings/scope, settings/invalid).",
+  "type": "object",
+  "required": ["schemaVersion"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "rules": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "required": ["name", "mode", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+          "mode": { "enum": ["enforce", "shadow", "disabled"] },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      }
+    },
+    "wrappers": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/wrapper" }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "machineClass": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        }
+      }
+    },
+    "records": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": { "enum": ["shape", "full"] },
+        "retentionDays": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "maxMegabytes": { "type": "integer", "minimum": 1, "maximum": 1024 }
+      }
+    }
+  },
+  "$defs": {
+    "word": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^[^\\u0000\\s]+$"
+    },
+    "words": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/word" }
+    },
+    "wrapper": {
+      "description": "The data fields of sh-analysis WrapperSpec, without noArgFlagPattern and shellBuiltin.",
+      "type": "object",
+      "required": ["names"],
+      "additionalProperties": false,
+      "properties": {
+        "names": {
+          "description": "Custom names. Validation refuses exact names or slash-delimited basenames reserved by the sh-analysis default wrapper or embedded-command interpreter table.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/word" }
+        },
+        "argFlags": { "$ref": "#/$defs/words" },
+        "noArgFlags": { "$ref": "#/$defs/words" },
+        "stopsChainFlags": { "$ref": "#/$defs/words" },
+        "unresolvableFlags": { "$ref": "#/$defs/words" },
+        "positionalOperandsBeforeCommand": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16
+        },
+        "assignmentOperands": { "enum": ["shell-identifier", "env", "sudo"] }
+      }
+    }
+  }
+}

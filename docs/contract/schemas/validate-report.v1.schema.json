@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "command-steering validate report, version 1",
+  "description": "The output of command-steering validate --json. See docs/contract/registration.md#the-validate-command. Readiness and mode are informational: they never change a file's status or the exit code.",
+  "type": "object",
+  "required": ["reportVersion", "engine", "scopes", "files", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "reportVersion": { "const": 1 },
+    "scopes": {
+      "description": "Each scope's root directory as located from the current directory; null for a project or local scope when there is no project root.",
+      "type": "object",
+      "required": ["user", "project", "local"],
+      "additionalProperties": false,
+      "properties": {
+        "user": { "type": "string", "minLength": 1 },
+        "project": { "type": ["string", "null"] },
+        "local": { "type": ["string", "null"] }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "required": [
+        "version",
+        "ruleFileVersions",
+        "contextVersions",
+        "settingsVersions",
+        "wrapperTable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "ruleFileVersions": { "$ref": "#/$defs/versions" },
+        "contextVersions": { "$ref": "#/$defs/versions" },
+        "settingsVersions": { "$ref": "#/$defs/versions" },
+        "wrapperTable": {
+          "type": ["string", "null"],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "wrapperTableUnavailableReason": { "const": "settings-invalid" }
+      },
+      "if": { "properties": { "wrapperTable": { "type": "null" } } },
+      "then": { "required": ["wrapperTableUnavailableReason"] },
+      "else": { "not": { "required": ["wrapperTableUnavailableReason"] } }
+    },
+    "files": { "type": "array", "items": { "$ref": "#/$defs/file" } },
+    "summary": {
+      "type": "object",
+      "required": ["files", "loaded", "refused"],
+      "additionalProperties": false,
+      "properties": {
+        "files": { "type": "integer", "minimum": 0 },
+        "loaded": { "type": "integer", "minimum": 0 },
+        "refused": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "versions": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 1 }
+    },
+    "file": {
+      "type": "object",
+      "required": [
+        "path",
+        "scope",
+        "kind",
+        "status",
+        "rule",
+        "anchors",
+        "cost",
+        "readsCommands",
+        "windowed",
+        "prefixSafe",
+        "mode",
+        "findings",
+        "readiness"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "scope": { "enum": ["user", "project", "local"] },
+        "kind": { "enum": ["rule", "settings"] },
+        "status": { "enum": ["loaded", "refused"] },
+        "rule": {
+          "description": "The rule name, or null for a settings file or a rule file whose name could not be read.",
+          "anyOf": [
+            { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+            { "type": "null" }
+          ]
+        },
+        "anchors": {
+          "description": "The anchor terms of a loaded rule's predicate; empty for a refused rule or a settings file.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/anchor" }
+        },
+        "cost": {
+          "description": "The predicate's estimated cost (docs/contract/matching.md#cost); null when the predicate could not be estimated or for a settings file.",
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "readsCommands": {
+          "description": "Whether the predicate reads commands or uncertainties; null when unknown or for a settings file.",
+          "type": ["boolean", "null"]
+        },
+        "windowed": {
+          "description": "Whether the predicate is windowed (docs/contract/rule-context.md#windows); null when unknown or for a settings file.",
+          "type": ["boolean", "null"]
+        },
+        "prefixSafe": {
+          "description": "Whether the predicate is prefix-safe (docs/contract/rule-context.md#long-words); null when unknown or for a settings file.",
+          "type": ["boolean", "null"]
+        },
+        "mode": {
+          "description": "The rule's effective mode and what sets it; null for a settings file.",
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["value", "setBy"],
+              "additionalProperties": false,
+              "properties": {
+                "value": { "enum": ["enforce", "shadow", "disabled"] },
+                "setBy": {
+                  "enum": [
+                    "local-settings",
+                    "user-settings",
+                    "rule-file",
+                    "default"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "pointer", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "code": { "type": "string", "pattern": "^[a-z]+/[a-z0-9-]+$" },
+              "pointer": {
+                "description": "A JSON Pointer into the file, or the empty string for the whole file.",
+                "type": "string",
+                "pattern": "^(/[^/]*)*$"
+              },
+              "message": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "readiness": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "path", "state"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "path": { "type": "string", "minLength": 1 },
+              "state": {
+                "enum": ["verified", "missing", "changed", "unverified"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "required": ["kind", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["name", "effective", "reason", "wrapper"] },
+        "value": { "type": "string" }
+      }
+    }
+  }
+}
