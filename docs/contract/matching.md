@@ -280,6 +280,9 @@ The gate's corpus must include, at least:
 
 - every function, macro and operator the environment lists, over static words, non-static words,
   `null` facts and empty lists;
+- the predicates of the four [examples](examples/README.md) as must-load cases: each must pass the
+  [context type check](registration.md#context-type-check), including its `null` typing, and
+  load;
 - adversarial fact shapes: words whose text is `constructor`, `__proto__`, `prototype`, empty, or
   4,096 characters long; the largest contexts the [bounds](rule-context.md#bounds) allow, with
   `truncated` set; and maps with own keys named `constructor`, `__proto__` and `prototype`. The

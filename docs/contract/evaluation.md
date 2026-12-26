@@ -66,6 +66,17 @@ names its [rule identity](rule-file.md#rule-identity) using this grammar:
   one rule never overrides another rule's block or deny.
 - **A marker applies to the input it is part of**, not to the session or later commands.
 
+**Acceptance case.** With a justifiable project block `gh-api-intent`, the input
+
+```text
+# command-steering:justify project/gh-api-intent -- No available tool reads this setting.
+gh api repos/acme/widgets/actions/permissions && echo "$(gh api repos/acme/widgets/topics)"
+```
+
+matches the rule at two sites, one of them inside a command substitution. The one marker clears
+the rule at every site it matched in the submission, so `gh-api-intent` contributes `continue`.
+Every other rule still applies to both sites.
+
 **Proposed default:** a justification works on the first attempt. A command that carries a valid
 marker for a matching justifiable block clears that contribution on the first attempt, even if the
 rule has no earlier decision for the input.
@@ -129,8 +140,22 @@ permission handling.
 
 Neutral output is not an explicit permission grant. The message layout follows the examples in the
 [integration guide](../integration-guide.md#work-with-the-agent-each-day): a header line
-`command-steering [<name>] <verdict>:` per rule, the rule's message, then its exits or replacement.
+`command-steering [<name>] <label>:` per rule, the rule's message, then its exits or replacement.
 A retry form carries the rule's qualified identity in the marker.
+
+The label names the rule's action and the exits it declares:
+
+| Action and exits                                            | Label                             |
+| ----------------------------------------------------------- | --------------------------------- |
+| `deny`                                                      | `hard deny`                       |
+| `block` with a `shape` exit, whatever its other exits       | `block with agent-driven rewrite` |
+| `block` with `justify` and no `shape` exit                  | `block unless justified`          |
+| `block` with neither `shape` nor `justify` (only `instead`) | `block`                           |
+| `rewrite`                                                   | `rewrite`                         |
+| `nudge`                                                     | `nudge`                           |
+
+The plain `block` label is a **proposed default**; no example uses it yet. An
+[unchecked rule](#unchecked-rules) uses its own header instead.
 
 ## Unchecked rules
 
@@ -145,6 +170,19 @@ ineligible rather than unchecked, including on analysis failure and when the eng
 expires. An unchecked evaluation establishes
 neither a match nor a non-match, and its ordinary exits cannot clear the failure. Unchecked shadow
 work contributes only to the record.
+
+**Proposed default:** an unchecked `block` whose exits do not include `justify`, only `instead` or
+`shape`, fails closed, like a challenge that resolves to ask or deny. The failure decision table
+does not settle this case; it is [decision 6](open-questions.md#decisions-for-the-maintainer).
+
+**Proposed default:** an unchecked rule that fails closed renders the header
+`command-steering [<name>] could not be checked (<cause>):`, with the cause from the table below,
+followed by the failure decision table's fail-closed text: stop this attempt, report it to the
+operator, and continue independent work; the operator can [pause](../glossary.md#pause) steering,
+the message points to the pause instructions, and it tells the agent not to start a pause itself.
+For malformed or oversized input, the text first says what to fix before resubmitting, using the
+remedy below. It does not
+render the rule's own `message` or `report`, because no match was established.
 
 The decision record lists unchecked rules and their causes. The following remedies supplement the
 failure messages required by the failure decision table.
@@ -215,6 +253,8 @@ The total deadline is about four times the slowest measured normal path (daemon 
 75 ms), leaving room for real analysis, rule evaluation and slower machines, and stays far below
 any host timeout the [integration guide](../integration-guide.md) shows. The engine checks its
 budget before each attempt. A [worker attempt](matching.md#isolation-and-deadline) gets
-its full interval or is left `not-evaluated`. The shim deadline bounds the live reply. Shadow work uses its own deadline and may be skipped if running it
+its full interval or is left `not-evaluated`. A full scan of 32 [windows](rule-context.md#windows),
+each running to its 5 ms deadline, takes 160 ms and exceeds the engine budget, so a predicate over a
+very long word list can end `not-evaluated` and then follows its rule's failure direction. The shim deadline bounds the live reply. Shadow work uses its own deadline and may be skipped if running it
 would compete with live work. These budgets must be measured again with the real engine on
 supported lower-end machines before they become release gates.

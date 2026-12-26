@@ -138,7 +138,7 @@ You and your agent receive the following messages. Repository names and paths ar
 Agent → shell: curl https://api.github.com/repos/octocat/Hello-World
 Steering → agent: command-steering [gh-curl] nudge:
 This is a GitHub API request. Prefer gh api for its authentication support.
-For a later equivalent request: gh api repos/octocat/Hello-World
+For a later equivalent request, pass the path after the host to gh api.
 The current command may proceed.
 ```
 
