@@ -280,6 +280,9 @@ The gate's corpus must include, at least:
 
 - every function, macro and operator the environment lists, over static words, non-static words,
   `null` facts and empty lists;
+- the predicates of the four [examples](examples/README.md) as must-load cases: each must pass the
+  [context type check](registration.md#context-type-check), including its `null` typing, and
+  load;
 - adversarial fact shapes: words whose text is `constructor`, `__proto__`, `prototype`, empty, or
   4,096 characters long; the largest contexts the [bounds](rule-context.md#bounds) allow, with
   `truncated` set; and maps with own keys named `constructor`, `__proto__` and `prototype`. The
@@ -300,9 +303,13 @@ The gate's corpus must include, at least:
   256-element list, which must be estimated as described there;
 - predicates at the cost budget, evaluated over the largest contexts the bounds allow, which must
   finish within the deadline on the CI machine at the 99th percentile;
-- for [windows](rule-context.md#windows) and [long words](rule-context.md#long-words): each
-  windowed or prefix-safe predicate over a site cut by the bound, compared with the same predicate
-  over the uncut site, which must agree.
+- for [bounded evaluation](rule-context.md#bounded-evaluation), compare every established
+  result with CEL on the full context. Include the [worked cases](examples/README.md#bounded-evaluation)
+  for a skipped operand, a first-window lower bound, an omitted suffix, and an error absorbed
+  across windows. Check that the suffix case is unchecked and that no skipped window is started;
+- in the [full-path case](examples/README.md#full-path-anchors), check that the full index selects
+  the rule and produces an exact match despite the word bound. Refuse anchor terms on reasons
+  outside the [full-fact reason set](registration.md#anchoring).
 
 The string corpus includes these pinned cases, plus the null-dependency preflight cases in
 [registration](registration.md#synthetic-corpus):
@@ -370,12 +377,11 @@ reports that had no response when this draft was written, so the contract carrie
 
 cel-js reports every failure by throwing: a parse error, a type error (detected at evaluation), an
 absent key or variable, and a runtime error such as division by zero or an index out of range. It
-never returns a partial result. The engine catches every exception from parsing and evaluation, and
-maps it to the [failure behavior](evaluation.md#failure-behavior): a rule that fails to parse is
-refused, and a rule that raises an error for a site is [unchecked](evaluation.md#unchecked-rules)
-for that site. CEL's `&&`
-and `||` absorb an error on the side they do not need, so `false && site.args[5].static` is
-`false`, not an error.
+never returns a partial result. The engine catches exceptions from parsing and evaluation.
+A parse error refuses the rule. A runtime error that survives
+[CEL absorption](rule-context.md#bounded-evaluation) leaves the rule
+[unchecked](evaluation.md#unchecked-rules) for that site. For example,
+`false && site.args[5].static` returns `false` without reading the index.
 
 ### Isolation and deadline
 
@@ -396,7 +402,9 @@ interrupted from the same thread. **Proposed default:**
   If the attempt cannot start with the full interval available, record `not-evaluated`;
 - on timeout, the engine terminates the worker and transfers the facts to a spare. Retry
   the timed-out attempt once, with a fresh 5 ms, if that interval fits. Record
-  `retried: true` when the retry starts. A second timeout leaves the site
+  `retried: true` when the retry starts. For a window attempt, restore the expression state
+  and accumulator from the start of that window; completed windows stay complete.
+  A second timeout leaves the site
   [unchecked](evaluation.md#unchecked-rules) with outcome `timeout`;
 - the remaining candidates run while the [engine budget](evaluation.md#deadline) lasts.
 

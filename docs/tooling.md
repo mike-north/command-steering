@@ -73,7 +73,11 @@ For an API package, emit declarations to `dist/index.d.ts` (override `mainEntryP
 necessary), and keep `api-extractor.json` next to its `tsconfig.json` so the default project-folder
 lookup selects the package. The base config enables a committed
 `api-report/<unscopedPackageName>.api.md` and a generated `temp/<unscopedPackageName>.api.json` model.
-Mark exported symbols with TSDoc release tags and document their intent.
+Mark exported symbols with TSDoc release tags and document their intent. The base config makes an
+export without a release tag (`ae-missing-release-tag`) and an `@internal` export whose name lacks a
+leading underscore (`ae-internal-missing-underscore`) errors, so neither can be accepted into a
+report. `pnpm check:lint-ts` applies the `@api-extractor-tools` ESLint rules to `packages/*/src`, which
+report the same release-tag mistakes in the editor.
 
 The root owns API report validation. `pnpm check:api-report` runs `scripts/check-api-coverage.ts`,
 which invokes API Extractor itself for every covered workspace package; it does not run or read

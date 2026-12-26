@@ -45,7 +45,7 @@ then any section a default below points to.
   [the evaluator](matching.md#the-evaluator),
   [isolation, deadline and retry](matching.md#isolation-and-deadline) and the
   [rule cache](matching.md#rule-cache).
-- Rule context: [keys never from the command](rule-context.md#keys-never-come-from-the-command),
+- Rule context: [builder output](rule-context.md#builder-api), [keys never from the command](rule-context.md#keys-never-come-from-the-command),
   [bounds](rule-context.md#bounds), [windows](rule-context.md#windows),
   [long words](rule-context.md#long-words), [environment facts](rule-context.md#environment-facts),
   [custom wrappers](rule-context.md#custom-wrappers) and [versioning](rule-context.md#versioning).

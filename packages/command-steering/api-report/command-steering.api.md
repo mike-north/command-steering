@@ -28,7 +28,7 @@ export type BuildResult = {
     readonly wrapperChains: readonly (readonly string[])[];
 } | {
     readonly status: "unanalyzable";
-    readonly error: Error;
+    readonly category: UnanalyzableCategory;
 };
 
 // @public
@@ -130,6 +130,9 @@ export interface Environment {
     // (undocumented)
     readonly worktreeRoot: string | null;
 }
+
+// @public
+export type UnanalyzableCategory = "parse-error" | "analysis-error";
 
 // @public
 export interface Uncertainty {

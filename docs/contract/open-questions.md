@@ -35,6 +35,21 @@ that mapping and the toolfab migration disagree.
    likely be carried locally. Options: accept it, with the exact version pin and the
    [conformance gate](matching.md#conformance-gate), carrying shims or patches locally; or vendor a
    fork. Recommendation: accept it with the pin and the gate, and carry shims or patches locally.
+6. **Failure direction of a block without a justification exit.** The failure decision table
+   covers challenges by what they resolve to, and a `block` whose exits are only `instead` or
+   `shape` has no such outcome. Options: fail closed; or fail open. Recommendation: fail closed, as
+   [unchecked rules](evaluation.md#unchecked-rules) proposes.
+7. **An unchecked standalone rewrite.** A standalone rewrite fails open when unchecked, although
+   "a command a rewrite rule matches does not run until it no longer matches". Options: accept
+   that; or fail closed for `truncated` causes, where the command controls the cut.
+   Recommendation: fail closed for `truncated` causes.
+8. **`git-no-verify` and long words.** The example denies any git command with a word over 4,096
+   characters, because its `-n` cluster pattern is not prefix-safe. Options: keep it; or use a
+   bounded pattern that misses very long clusters. Recommendation: keep it, documented as it is in
+   the [example](examples/README.md#git-no-verify).
+9. **`requires` on a `deny`.** A deny with `requires` contributes nothing when its tool is
+   missing, so a missing file lifts a hard deny. Options: allow it; or limit `requires` to
+   non-deny actions. Recommendation: limit it.
 
 ## Contract boundaries requiring a decision
 
@@ -120,6 +135,17 @@ sh-analysis.
   [scope](README.md#scope)). Does any rule still need an `ask` action, delivered through allw with a
   bounded wait, or does deny with a useful exit cover every case? An `ask` action would also add a
   verdict to decision records, which a registrant's analysis of asked commands would read.
+  Proposed answers, should it be added: `ask` ranks below `rewrite`; where the host has no
+  approval path, it is delivered as a deny that tells the agent to report to the operator; and
+  several matching asks produce one prompt.
+- **A losing nudge's advice.** When a block or deny wins, should a matching nudge's advice be
+  delivered alongside the decline where the host supports it?
+- **Identical replacements from several rewrites.** When several rewrite rules render the same
+  replacement, should it be offered once?
+- **A passing replacement under a block or deny.** When a block or deny wins, should a rewrite's
+  replacement that passed its check still be shown?
+- **Word transformation in command templates.** V1 templates copy words and cannot derive one,
+  such as a `gh api` path from a URL argument. Should templates support word transformation?
 - **The `git -C` rewrite.** The
   [founding design](../reference/brainstorm-2026-11.md#7-seed-rules-acceptance-corpus)'s seed rule
   rewrites `git <args>` to
@@ -183,18 +209,14 @@ Limits of this draft's design that are accepted for now, with what each costs.
   for every `const`. It accepts direct lower-bound tests on `size(site.args)` through the first
   window. A predicate such as `cargo-publish-check`, which binds `args`, can still be unchecked
   on longer commands. The [windowing rules](rule-context.md#windows) define the accepted forms.
-- **Errors across windows.** A window whose evaluation raises an error makes the rule `error` for
-  that site, as any evaluation error does, even where CEL's `exists` over the whole list would have
-  been true. The resulting unchecked site follows the action’s failure policy.
 - **Transfer cost near the largest context.** Copying the largest context the bounds allow took a
   median of 12 ms and a 99th percentile of 98 ms in the
   [measurements](appendix-evaluator-measurements.md#iteration-cost), so a pathological input can
   spend most of the [engine budget](evaluation.md#deadline) before any rule runs and leave
   candidates `not-evaluated`. Ordinary contexts copy in about 2 to 3 ms.
-- **`git-no-verify` is not prefix-safe.** Its cluster test has an unbounded quantifier, so one word
-  longer than 4,096 characters, such as a long inline commit message, leaves the rule unchecked and
-  costs one rewritten command under the proposed default. A bounded cluster test would make it
-  prefix-safe but miss very long clusters.
+- **`git-no-verify` is not prefix-safe.** Its cluster test has an unbounded quantifier. When
+  evaluation needs the text of an oversized word, such as a long inline commit message, the rule
+  is unchecked. A bounded cluster test would make it prefix-safe but miss very long clusters.
 - **The cost estimate is typical-case.** Single runs above the deadline happen (28 ms in the
   measurements). The one retry absorbs an isolated one; two in a row follow the failure decision table.
 - **The synthetic corpus is finite.** `cel/raises` can't prove that a predicate never raises. An
@@ -202,10 +224,16 @@ Limits of this draft's design that are accepted for now, with what each costs.
 
 ## Follow-up
 
-- **Celscript dependency for typed oracle input.** The current `cel-eval-go` input path
-  unmarshals JSON numbers as `float64`. The [conformance gate](matching.md#typed-oracle-input)
-  requires the celscript oracle entry point to decode tagged signed integers into CEL
-  `int` before evaluation, including values inside lists and records.
-
-- The release workflow's build will need read access to GitHub Packages to fetch celscript at build
-  time.
+- **Rule-file and registration slice.** Verify the bundled compile path with celscript 0.3.0.
+  The checked-in examples carry 0.2.0 provenance. Check the emitted predicates and their
+  acceptance cases when changing the bundled compiler version.
+- **CEL evaluation slice.** The current celscript `cel-eval-go` input path unmarshals JSON
+  numbers as `float64`. The [conformance gate](matching.md#typed-oracle-input) needs typed
+  oracle input for signed CEL integers in lists and records. Probe per-attempt timing,
+  including late windows, timeout retries, and attempts skipped when the decision budget
+  cannot fit them.
+- **Host adapter slice.** Verify live delivery of advice and fail-open explanations as added
+  context on the selected host surfaces. Exercise repeated matching nudges and ordinary
+  host permission handling.
+- **Release build.** The workflow will need read access to GitHub Packages to fetch celscript
+  at build time.

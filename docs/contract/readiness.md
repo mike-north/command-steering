@@ -42,12 +42,16 @@ checks; steering's fallback never waives them.
 | Field             | Required          | Meaning                                                                                                                                            |
 | ----------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tools`           | yes, at least one | The tools the rule's advice depends on.                                                                                                            |
-| `tools[].name`    | yes               | A label for records and `validate` output.                                                                                                         |
+| `tools[].name`    | yes               | A label for records and `validate` output, unique within the rule and never `registry`.                                                            |
 | `tools[].path`    | yes               | The tool's file: absolute, `~/`-relative, or (project and local scope only) relative to the project root.                                          |
 | `tools[].sha256`  | yes               | The SHA-256 of the file's content the registrant verified, lowercase hex.                                                                          |
 | `registry`        | no                | The registrant's record of approved tools. When present, the rule is ready only while that file's content is unchanged since the rule was written. |
 | `registry.path`   | with `registry`   | As for `tools[].path`.                                                                                                                             |
 | `registry.sha256` | with `registry`   | The SHA-256 of the registry file's content when the registrant wrote the rule.                                                                     |
+
+Records and `validate` reports name each required file. The registry's entry uses the reserved
+name `registry`. A `tools[].name` must be unique within its rule and must not be `registry`;
+`validate` reports a finding otherwise.
 
 A registrant that changes its registry (an approval, a revocation, a retirement) republishes every
 rule that names that registry, with the new digest, or removes it. Until it does, those rules are

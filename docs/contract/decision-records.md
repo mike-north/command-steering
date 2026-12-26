@@ -192,7 +192,7 @@ Each `rules` entry has the rule's `name`, `scope`, effective `mode` and `file` d
 | `sites`      | The indexes of the sites with an accepted true predicate result.                                                                                                                                                                                                                                       |
 | `unchecked`  | Each unchecked site has its index in `site`, or `null` for a rule-level failure, and a `cause` of `"truncated"`, `"error"`, `"timeout"`, or `"not-evaluated"`. For `"error"`, `error` is the evaluator error class. For other causes it is `null`. A match on another site does not remove this entry. |
 | `modeReason` | The applicable settings entry reason, or `null` if the mode came from the rule file or the default.                                                                                                                                                                                                    |
-| `readiness`  | For a rule with `requires`: each required file's `name` and [state](readiness.md#states).                                                                                                                                                                                                              |
+| `readiness`  | For a rule with `requires`: each required file's `name` and [state](readiness.md#states). The registry's entry has the reserved name `registry`, which no tool may use.                                                                                                                                |
 | `retried`    | Whether an evaluation of this rule passed its deadline and was [retried](matching.md#isolation-and-deadline).                                                                                                                                                                                          |
 
 ## Shadow decisions
@@ -239,8 +239,8 @@ from the [rule context](rule-context.md), never from the raw text:
 
 - **Sites:** one entry per command site, in order, with its `context` constructs, its number of
   `assignments`, its `wrappers` by name, its `command` and its `args`. A function frame stores
-  one `"<name>"` placeholder per projected name, including unknown names. Wrapper flags and operands, and assignment names and values,
-  are not recorded.
+  one `"<name>"` placeholder per projected name, including unknown names. Omit flags and operands consumed by peeled wrappers, as well as assignment names
+  and values.
 - **Command:** the site's `name` when the effective command has no `/`, or `"<path>/"` followed
   by `name` otherwise. An unknown or empty static name uses `"<unknown>"`. A non-static command
   uses its reason in angle brackets, such as `"<expansion>"`.
@@ -333,9 +333,10 @@ commands.
   cannot account for redirections, assignments or other shell operations. Keeping v1 templates
   within a single call avoids defining a compound-command editing language. Comparing the outer
   argument vector allows a template to name a wrapper explicitly.
-- **Both predicate results require complete evidence.** A missing word can turn an absence
-  test into a match. Per-bound equivalence checks keep useful large-input matches, and the Hunk
-  predicate uses independent positional and window-wide tests to preserve its full-list result.
+- **Only observations CEL needs affect a bounded decision.** Lazy windows keep one CEL
+  accumulator and preserve short-circuiting, including absorption of an earlier error.
+  An omitted suffix leaves the rule unchecked only when the accumulator still needs it.
+  This allows a lower bound proved in the first window to settle immediately.
 - **Anchors refer to the original context binding.** Reserving its names keeps candidate
   indexing sound without requiring validation to prove that arbitrary aliases preserve identity.
 - **Function name lists preserve source order and position.** Strict UTF-8 decoding with an
@@ -384,3 +385,12 @@ commands.
 - **Reports describe unavailable tables explicitly.** A null digest with a reason preserves
   the settings refusal without implying a table was built. Empty anchor strings preserve
   sh-analysis's static empty command word.
+
+- **The builder retains facts independently of predicate limits.** The complete inventory and
+  parser snapshot serve indexing, rendering and justification. The evaluator can recreate
+  bounded views from those facts and resolve exact anchor tests without a repeat parse.
+  Reason anchors use only the reasons available in the full inventory.
+- **Nudge advice is part of every winning nudge outcome.** Delivering repeated advice keeps
+  that outcome independent of session history and gives the host an explanation each time.
+- **Arguments follow the effective command word.** Chain indices distinguish consumed wrapper
+  operands from arguments of a wrapper that runs as the effective command.
