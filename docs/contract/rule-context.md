@@ -103,7 +103,7 @@ type BuildResult =
 `ParsedFile` is the sh-ast result containing the syntax tree and its position snapshot.
 `ShAnalysisCommandSite`, `Argv0Resolution`, and `CommandUncertainty` are the original
 sh-analysis values. Each `name` is the unbounded basename of the effective word, or `null`
-for an unresolved command. The resolution retains the unbounded effective word and its
+for an unresolved command or an empty basename, as in `/usr/bin/`. The resolution retains the unbounded effective word and its
 reason, all chain words, and `chainIndices`. The site retains the full `argv` and syntax
 node. Context and fact entries share the same index in the full inventory.
 
@@ -308,7 +308,8 @@ Its truncation flags are false. Environment eligibility is unchanged.
 
 A bounded view marks a cut site with `site.truncated: true`. The top-level flag records a cut to
 the `commands` or `uncertainties` list or an uncertainty construct. A basename longer than 255
-UTF-16 code units projects to `null` and marks the site cut. Apply the construct and name bounds
+Unicode code points projects to `null` and marks the site cut. That unit matches the schema's
+`maxLength`; the 4,096 bound on a word stays in UTF-16 code units. Apply the construct and name bounds
 to uncertainty contexts as well. These projections describe the view. They are not replacement
 facts that a predicate can use to change the full-input result.
 
@@ -370,6 +371,8 @@ avoids reading the rest, including any omitted suffix.
 
 Each requested window gets its own [attempt deadline](matching.md#isolation-and-deadline)
 inside the [engine budget](evaluation.md#deadline). Unreached windows consume no attempt budget.
+`site.truncated` is set per evaluation, and one window is one evaluation, so windows of one site
+may differ in it.
 When an expression has multiple comprehensions, evaluate each only when CEL reaches it. The
 [worked cases](examples/README.md#bounded-evaluation) show a guard, a lower bound, and an
 unresolved suffix.

@@ -35,6 +35,21 @@ that mapping and the toolfab migration disagree.
    likely be carried locally. Options: accept it, with the exact version pin and the
    [conformance gate](matching.md#conformance-gate), carrying shims or patches locally; or vendor a
    fork. Recommendation: accept it with the pin and the gate, and carry shims or patches locally.
+6. **Failure direction of a block without a justification exit.** The failure decision table
+   covers challenges by what they resolve to, and a `block` whose exits are only `instead` or
+   `shape` has no such outcome. Options: fail closed; or fail open. Recommendation: fail closed, as
+   [unchecked rules](evaluation.md#unchecked-rules) proposes.
+7. **An unchecked standalone rewrite.** A standalone rewrite fails open when unchecked, although
+   "a command a rewrite rule matches does not run until it no longer matches". Options: accept
+   that; or fail closed for `truncated` causes, where the command controls the cut.
+   Recommendation: fail closed for `truncated` causes.
+8. **`git-no-verify` and long words.** The example denies any git command with a word over 4,096
+   characters, because its `-n` cluster pattern is not prefix-safe. Options: keep it; or use a
+   bounded pattern that misses very long clusters. Recommendation: keep it, documented as it is in
+   the [example](examples/README.md#git-no-verify).
+9. **`requires` on a `deny`.** A deny with `requires` contributes nothing when its tool is
+   missing, so a missing file lifts a hard deny. Options: allow it; or limit `requires` to
+   non-deny actions. Recommendation: limit it.
 
 ## Contract boundaries requiring a decision
 
@@ -120,6 +135,17 @@ sh-analysis.
   [scope](README.md#scope)). Does any rule still need an `ask` action, delivered through allw with a
   bounded wait, or does deny with a useful exit cover every case? An `ask` action would also add a
   verdict to decision records, which a registrant's analysis of asked commands would read.
+  Proposed answers, should it be added: `ask` ranks below `rewrite`; where the host has no
+  approval path, it is delivered as a deny that tells the agent to report to the operator; and
+  several matching asks produce one prompt.
+- **A losing nudge's advice.** When a block or deny wins, should a matching nudge's advice be
+  delivered alongside the decline where the host supports it?
+- **Identical replacements from several rewrites.** When several rewrite rules render the same
+  replacement, should it be offered once?
+- **A passing replacement under a block or deny.** When a block or deny wins, should a rewrite's
+  replacement that passed its check still be shown?
+- **Word transformation in command templates.** V1 templates copy words and cannot derive one,
+  such as a `gh api` path from a URL argument. Should templates support word transformation?
 - **The `git -C` rewrite.** The
   [founding design](../reference/brainstorm-2026-11.md#7-seed-rules-acceptance-corpus)'s seed rule
   rewrites `git <args>` to

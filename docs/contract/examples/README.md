@@ -69,9 +69,13 @@ cluster such as `-aaaa…an` longer than that would otherwise get past it. Under
 the agent sees:
 
 ```text
-command-steering [git-no-verify] could not be checked (a word is longer than 4,096 characters); pass long text from a file or a heredoc
-Not run. Git hooks must not be bypassed. …
+command-steering [git-no-verify] could not be checked (a word is longer than 4,096 characters):
+Not run. Steering could not check this command against this rule, so it stops this attempt.
+Pass long text from a file or a heredoc, then resubmit.
+If that is not possible, report this to the operator, who can pause steering.
 ```
+
+The rule's own message and report are not shown, because no match was established.
 
 `git commit -F - <<'EOF'` with the message in the heredoc then passes, because the quoted delimiter makes the body literal data.
 
@@ -141,7 +145,9 @@ matches it, which is also why the candidate passed the check before it was offer
 ## Bounded evaluation
 
 Each case starts with one enforcing rule and no other contributions. A proved match contributes
-the rule's declared action. An unchecked result follows that action's failure policy.
+the rule's declared action. An unchecked result follows that action's failure direction, which is
+settled for these cases' actions but [still proposed](../evaluation.md#unchecked-rules) for some
+blocks.
 
 | Case               | Predicate and input                                                                                                                                                        | Expected                                                                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |

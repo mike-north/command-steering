@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "command-steering rule context, version 1",
-  "description": "The bounded predicate view. Fields required by each object variant are present. Unknown nullable facts are null. Exact observations on cut views use the rules in docs/contract/rule-context.md. Full builder facts are outside this schema.",
+  "description": "The bounded predicate view. Fields required by each object variant are present. Unknown nullable facts are null. Exact observations on cut views use the rules in docs/contract/rule-context.md. Full builder facts are outside this schema. maxLength counts Unicode code points: it is exact for a site's name and looser than the prose bound of 4,096 UTF-16 code units for words.",
   "type": "object",
   "required": [
     "site",

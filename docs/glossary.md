@@ -88,6 +88,7 @@ For an evaluation failure:
 - **Proposed default:** a fail-closed `ask` rule or ask-resolving challenge is delivered as deny, not as an approval prompt.
 - **Proposed default:** a standalone rewrite fails open, because an unchecked predicate supplies no basis for proposing a replacement; the original command stays subject to ordinary host permissions and other steering decisions.
 - When a block offers a rewrite as an exit, the block's outcome governs its failure direction.
+- A block whose exits do not include a justification resolves to none of these outcomes, so its direction is not settled here. The contract [proposes fail closed](contract/evaluation.md#unchecked-rules) and lists it as an [open decision](contract/open-questions.md#decisions-for-the-maintainer).
 
 **Proposed default — evaluation budget.** An engine stops evaluating when its evaluation budget ends, which leaves time inside the shim's internal deadline for the engine to reply and the shim to emit. A request still unfinished at that point is an evaluation failure, reported by the engine. A shim deadline that passes with no reply is a transport or engine failure.
 

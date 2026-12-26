@@ -142,6 +142,14 @@ CEL types of local values. A field declared on just one variant remains subject 
 variant's discriminant and the synthetic error check. Dynamic maps at runtime do not waive
 either check.
 
+`null` has its own type in this check. It is comparable with a value of any context type through
+`==` and `!=`. A conditional may have `null` in one branch and a type `T` in the other; its result
+is a nullable `T`, which may be compared with `==` and `!=` against a `T` value or `null` and
+supports no other operation. The predicates of the four [examples](examples/README.md) must load
+under this check; celscript emits forms such as
+`cel.bind(t, site.args[0], t == null ? null : t.static) == true` in them. They are must-load cases in the
+[conformance gate](matching.md#conformance-gate) corpus.
+
 For example, a rule with predicate
 `site.name == "git" && has(site.typographicalError)` is refused with `cel/type` at
 `/predicate/cel`. `CommandSite` has no `typographicalError` field. A string index such as
