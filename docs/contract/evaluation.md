@@ -145,15 +145,17 @@ A retry form carries the rule's qualified identity in the marker.
 
 The label names the rule's action and the exits it declares:
 
-| Action and exits                                                    | Label                             |
-| ------------------------------------------------------------------- | --------------------------------- |
-| `deny`                                                              | `hard deny`                       |
-| `block` whose only exit is `justify`                                | `block unless justified`          |
-| `block` with a `shape` or `instead` exit, with or without `justify` | `block with agent-driven rewrite` |
-| `rewrite`                                                           | `rewrite`                         |
-| `nudge`                                                             | `nudge`                           |
+| Action and exits                                            | Label                             |
+| ----------------------------------------------------------- | --------------------------------- |
+| `deny`                                                      | `hard deny`                       |
+| `block` with a `shape` exit, whatever its other exits       | `block with agent-driven rewrite` |
+| `block` with `justify` and no `shape` exit                  | `block unless justified`          |
+| `block` with neither `shape` nor `justify` (only `instead`) | `block`                           |
+| `rewrite`                                                   | `rewrite`                         |
+| `nudge`                                                     | `nudge`                           |
 
-An [unchecked rule](#unchecked-rules) uses its own header instead.
+The plain `block` label is a **proposed default**; no example uses it yet. An
+[unchecked rule](#unchecked-rules) uses its own header instead.
 
 ## Unchecked rules
 
@@ -176,8 +178,10 @@ does not settle this case; it is [decision 6](open-questions.md#decisions-for-th
 **Proposed default:** an unchecked rule that fails closed renders the header
 `command-steering [<name>] could not be checked (<cause>):`, with the cause from the table below,
 followed by the failure decision table's fail-closed text: stop this attempt, report it to the
-operator, and the operator can [pause](../glossary.md#pause) steering. For malformed or oversized
-input, the text instead says what to fix before resubmitting, using the remedy below. It does not
+operator, and continue independent work; the operator can [pause](../glossary.md#pause) steering,
+the message points to the pause instructions, and it tells the agent not to start a pause itself.
+For malformed or oversized input, the text first says what to fix before resubmitting, using the
+remedy below. It does not
 render the rule's own `message` or `report`, because no match was established.
 
 The decision record lists unchecked rules and their causes. The following remedies supplement the
