@@ -35,7 +35,10 @@ await test("analysis refusals produce no context", async (t) => {
     const result = buildRuleContexts("echo x", options);
     assert.equal(result.status, "unanalyzable");
     assert.equal("contexts" in result, false);
-    assert.equal(result.error, failure);
+    assert.deepEqual(result, {
+      status: "unanalyzable",
+      category: "analysis-error",
+    });
     mocked.restore();
   }
 });

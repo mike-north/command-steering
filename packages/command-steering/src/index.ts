@@ -147,7 +147,60 @@ export type BuildResult =
       /** Full wrapper words, aligned by site index and excluded from predicate contexts. */
       readonly wrapperChains: readonly (readonly string[])[];
     }
-  | { readonly status: "unanalyzable"; readonly error: Error };
+  | {
+      readonly status: "unanalyzable";
+      /** Which stage refused the command. No upstream error or command text is exposed. */
+      readonly category: UnanalyzableCategory;
+    };
+
+/**
+ * Why a command produced no contexts, in the vocabulary of the decision record's `analysis`
+ * field: `"parse-error"` when sh-ast could not parse the command as Bash (a syntax error, a
+ * construct of another dialect, invalid input, or nesting past the parser's depth limit), and
+ * `"analysis-error"` when sh-analysis could not enumerate the parsed program (its depth or
+ * resource limits, or a syntax tree it rejects).
+ * @public
+ */
+export type UnanalyzableCategory = "parse-error" | "analysis-error";
+
+/** Freeze a result and everything reachable from it, visiting shared objects once. */
+function deepFreeze<T>(value: T, seen = new WeakSet()): T {
+  if (typeof value !== "object" || value === null || seen.has(value))
+    return value;
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value))
+    deepFreeze(Reflect.get(value, key) as unknown, seen);
+  return Object.freeze(value);
+}
+
+/** Reject options whose shape would otherwise fail later with an accidental error. */
+function validateOptions(options: BuildOptions): void {
+  const value: unknown = options;
+  if (typeof value !== "object" || value === null)
+    throw new TypeError("Invalid options: expected an object");
+  const fact = (name: string, item: unknown): void => {
+    if (item !== null && typeof item !== "string")
+      throw new TypeError(`Invalid option ${name}: expected a string or null`);
+  };
+  fact("cwd", options.cwd);
+  const environment: unknown = options.environment;
+  if (typeof environment !== "object" || environment === null)
+    throw new TypeError("Invalid option environment: expected an object");
+  for (const key of ["platform", "machineClass", "worktreeRoot"] as const)
+    fact(`environment.${key}`, options.environment[key]);
+  const window: unknown = options.window;
+  if (window !== undefined && (typeof window !== "object" || window === null))
+    throw new TypeError("Invalid option window: expected an object");
+  if (options.wrappers !== undefined && !Array.isArray(options.wrappers))
+    throw new TypeError("Invalid option wrappers: expected an array");
+}
+
+/** Only the platforms the contract names are exposed; any other is unknown. */
+function platform(value: string | null): Environment["platform"] {
+  return value === "darwin" || value === "linux" || value === "win32"
+    ? value
+    : null;
+}
 
 /** A host string with unpaired surrogates cannot be exposed as a Unicode scalar value. */
 function scalar<T extends string>(value: T | null): T | null {
@@ -217,9 +270,11 @@ function project(
   const cut = { value: false };
   const fullEffective = resolution.effective;
 
-  const name = fullEffective.static
+  let name = fullEffective.static
     ? fullEffective.text.slice(fullEffective.text.lastIndexOf("/") + 1)
     : null;
+  // A command ending in a slash has no basename, so it has no name.
+  if (name === "") name = null;
   const lastIndex = resolution.chainIndices[resolution.chainIndices.length - 1];
   if (lastIndex === undefined)
     throw new Error("Missing effective command index");
@@ -277,6 +332,7 @@ export function buildRuleContexts(
   command: string,
   options: BuildOptions,
 ): BuildResult {
+  validateOptions(options);
   if (options.window !== undefined) {
     for (const window of [options.window.argv, options.window.args]) {
       if (!Number.isSafeInteger(window) || window < 0 || window >= 32)
@@ -287,9 +343,20 @@ export function buildRuleContexts(
     ...DEFAULT_TRANSPARENT_WRAPPERS.flatMap((spec) => spec.names),
     ...DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.flatMap((spec) => spec.names),
   ]);
+  const customNames = new Set<string>();
   for (const wrapper of options.wrappers ?? []) {
     validateWrapper(wrapper);
+    const argFlags = new Set(wrapper.argFlags);
+    for (const flag of wrapper.noArgFlags ?? []) {
+      if (argFlags.has(flag))
+        throw new TypeError(
+          `Custom wrapper flag is in both argFlags and noArgFlags: ${flag}`,
+        );
+    }
     for (const name of wrapper.names) {
+      if (customNames.has(name))
+        throw new TypeError(`Duplicate custom wrapper name: ${name}`);
+      customNames.add(name);
       const basename = name.slice(name.lastIndexOf("/") + 1);
       if (defaults.has(name) || defaults.has(basename))
         throw new Error(`Custom wrapper names a default: ${name}`);
@@ -303,7 +370,8 @@ export function buildRuleContexts(
   try {
     tree = parseSync(command, { Variant: LangBash, KeepComments: true });
   } catch (error: unknown) {
-    if (error instanceof ShAstError) return { status: "unanalyzable", error };
+    if (error instanceof ShAstError)
+      return deepFreeze({ status: "unanalyzable", category: "parse-error" });
     throw error;
   }
   try {
@@ -327,7 +395,7 @@ export function buildRuleContexts(
       sites.length > 64 ||
       inventory.uncertainties.length > 16 ||
       uncertaintyCut.value;
-    return {
+    return deepFreeze({
       status: "ok",
       wrapperChains: sites.map((item) => item.wrapperChain),
       contexts: sites.map((item) => ({
@@ -336,20 +404,20 @@ export function buildRuleContexts(
         uncertainties,
         cwd: scalar(options.cwd),
         environment: {
-          platform: scalar(options.environment.platform),
+          platform: platform(options.environment.platform),
           machineClass: scalar(options.environment.machineClass),
           worktreeRoot: scalar(options.environment.worktreeRoot),
         },
         truncated,
       })),
-    };
+    });
   } catch (error: unknown) {
     if (
       error instanceof ShAstError ||
       error instanceof ShAnalyzeMaxDepthError ||
       error instanceof ShAnalyzeResourceError
     )
-      return { status: "unanalyzable", error };
+      return deepFreeze({ status: "unanalyzable", category: "analysis-error" });
     throw error;
   }
 }

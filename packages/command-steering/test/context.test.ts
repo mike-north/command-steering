@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import schema from "../../../docs/contract/schemas/rule-context.v1.schema.json" with { type: "json" };
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { LangError } from "sh-ast";
 import {
   DEFAULT_EMBEDDED_COMMAND_INTERPRETERS,
   DEFAULT_TRANSPARENT_WRAPPERS,
@@ -393,12 +392,130 @@ await test("long words cut at a code point boundary and full names use the uncut
 
 await test("parse failures produce no context", () => {
   const result = buildRuleContexts("echo '", options);
-  assert.equal(result.status, "unanalyzable");
-  assert.equal("contexts" in result, false);
+  assert.deepEqual(result, { status: "unanalyzable", category: "parse-error" });
   const dialect = buildRuleContexts("print -l ${(@f)lines}", options);
-  assert.equal(dialect.status, "unanalyzable");
-  assert.ok(dialect.error instanceof LangError);
-  assert.equal("contexts" in dialect, false);
+  assert.deepEqual(dialect, {
+    status: "unanalyzable",
+    category: "parse-error",
+  });
+});
+
+await test("an unanalyzable result exposes no command text", () => {
+  const result = buildRuleContexts("echo secret-token-abc; if then", options);
+  assert.deepEqual(result, { status: "unanalyzable", category: "parse-error" });
+  assert.deepEqual(Reflect.ownKeys(result), ["status", "category"]);
+  assert.equal(JSON.stringify(result).includes("secret-token-abc"), false);
+  for (const key of Reflect.ownKeys(result))
+    assert.equal(
+      String(Reflect.get(result, key)).includes("secret-token-abc"),
+      false,
+    );
+});
+
+await test("an unrecognized platform is unknown", () => {
+  const context = first("echo x", {
+    environment: {
+      ...options.environment,
+      // @ts-expect-error A host can report a platform outside the contract.
+      platform: "freebsd",
+    },
+  });
+  assert.equal(context.environment.platform, null);
+  const validate = new Ajv2020().compile(schema);
+  assert.equal(validate(context), true, JSON.stringify(validate.errors));
+});
+
+await test("missing or malformed options name the option", () => {
+  const build = (value: unknown) => () =>
+    // @ts-expect-error These invalid options must be refused at runtime.
+    buildRuleContexts("echo x", value);
+  assert.throws(build({ cwd: "/x" }), {
+    name: "TypeError",
+    message: "Invalid option environment: expected an object",
+  });
+  assert.throws(build({ ...options, window: null }), {
+    name: "TypeError",
+    message: "Invalid option window: expected an object",
+  });
+  assert.throws(build({ ...options, cwd: 1 }), {
+    name: "TypeError",
+    message: "Invalid option cwd: expected a string or null",
+  });
+  assert.throws(build({ cwd: null, environment: { platform: "linux" } }), {
+    name: "TypeError",
+    message:
+      "Invalid option environment.machineClass: expected a string or null",
+  });
+});
+
+await test("custom wrappers cannot repeat a name or disagree about a flag", () => {
+  assert.throws(
+    () =>
+      buildRuleContexts("echo x", {
+        ...options,
+        wrappers: [
+          { names: ["with-token"] },
+          { names: ["other", "with-token"] },
+        ],
+      }),
+    { name: "TypeError", message: "Duplicate custom wrapper name: with-token" },
+  );
+  assert.throws(
+    () =>
+      buildRuleContexts("echo x", {
+        ...options,
+        wrappers: [
+          { names: ["with-token"], argFlags: ["-u", "-k"], noArgFlags: ["-k"] },
+        ],
+      }),
+    {
+      name: "TypeError",
+      message: "Custom wrapper flag is in both argFlags and noArgFlags: -k",
+    },
+  );
+});
+
+await test("a command with an empty basename has no name", () => {
+  const { site } = first("/usr/bin/");
+  assert.deepEqual(site.effective, s("/usr/bin/"));
+  assert.equal(site.name, null);
+  assert.equal(site.truncated, false);
+});
+
+await test("the returned structure is deeply frozen", () => {
+  const result = buildRuleContexts("sudo gh api; f() { echo $x; }", options);
+  assert.equal(result.status, "ok");
+  const context = result.contexts[0];
+  assert.ok(context);
+  for (const value of [
+    result,
+    result.contexts,
+    result.wrapperChains,
+    result.wrapperChains[0],
+    context,
+    context.site,
+    context.site.argv,
+    context.site.argv[0],
+    context.site.args,
+    context.site.wrappers,
+    context.site.context,
+    context.commands,
+    context.commands[1],
+    context.commands[1]?.context[0],
+    context.uncertainties,
+    context.environment,
+  ]) {
+    assert.ok(value);
+    assert.equal(Object.isFrozen(value), true);
+  }
+  assert.throws(() => {
+    Object.defineProperty(context.commands, "length", { value: 0 });
+  }, TypeError);
+  assert.throws(() => {
+    // @ts-expect-error A consumer cannot rewrite a shared site.
+    context.site.name = "rm";
+  }, TypeError);
+  assert.equal(Object.isFrozen(buildRuleContexts("echo '", options)), true);
 });
 
 await test("built contexts satisfy the v1 schema", () => {
